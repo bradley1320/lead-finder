@@ -19,7 +19,7 @@ with no site found, which is a prospect list for selling websites.
 
 **State:** search, boundary search, merge, score, website check, CSV and the
 new-lead ledger and the Google Sheets writer work end to end against the live
-services, and are tested (55 tests, no network). See [STATE.md](STATE.md).
+services, and are tested (56 tests, no network). See [STATE.md](STATE.md).
 
 ## What a run looks like
 

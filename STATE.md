@@ -11,7 +11,7 @@ believes it.*
 - Google Sheets writer via OAuth (Desktop-app client, spreadsheets scope only),
   verified live 2026-11-30: Crawford County restaurants written to a real
   sheet with bold frozen header, auto-fit columns, attribution note on A1.
-  Sign-in happens before the slow work, so a bad credential fails fast. 55 tests.
+  Sign-in happens before the slow work, so a bad credential fails fast. 56 tests.
 - `--in "<county or town>"`: Overpass area search inside a mapped boundary.
 - `--check-websites`: guessed-domain discovery with verification (phone, or
   name + street/town/state incl. abbreviation), contact-page read for

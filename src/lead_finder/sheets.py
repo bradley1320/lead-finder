@@ -34,13 +34,18 @@ def tab_name(what: str, near: str) -> str:
 
 
 def connect(oauth_client_file: str = "", service_account_file: str = ""):
-    import gspread  # optional extra
+    if not (oauth_client_file or service_account_file):
+        raise ValueError(
+            "set GOOGLE_OAUTH_CLIENT_FILE or GOOGLE_SERVICE_ACCOUNT_FILE to use --sheet"
+        )
+    try:
+        import gspread  # optional extra
+    except ImportError:
+        raise ValueError("--sheet needs the sheets extra: uv sync --extra sheets") from None
 
     if oauth_client_file:
         return gspread.oauth(scopes=SCOPES, credentials_filename=oauth_client_file)
-    if service_account_file:
-        return gspread.service_account(filename=service_account_file, scopes=SCOPES)
-    raise ValueError("set GOOGLE_OAUTH_CLIENT_FILE or GOOGLE_SERVICE_ACCOUNT_FILE to use --sheet")
+    return gspread.service_account(filename=service_account_file, scopes=SCOPES)
 
 
 def write_sheet(leads: list[Lead], sheet_id: str, tab: str, client):
