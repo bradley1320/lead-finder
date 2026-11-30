@@ -1,8 +1,13 @@
 import csv
+import sys
+import types
 
+import pytest
+
+from lead_finder.cli import build_parser, run_find
 from lead_finder.csv_out import write_csv
 from lead_finder.leads import Lead
-from lead_finder.sheets import tab_name, write_sheet
+from lead_finder.sheets import connect, tab_name, write_sheet
 from lead_finder.table import ATTRIBUTION, COLUMNS
 
 
@@ -40,6 +45,12 @@ class _FakeWorksheet:
     def update_note(self, cell, note):
         self.calls.append(("note", cell, note))
 
+    def format(self, ranges, fmt):
+        self.calls.append(("format", ranges, fmt))
+
+    def columns_auto_resize(self, start, end):
+        self.calls.append(("resize", start, end))
+
 
 class _FakeBook:
     def __init__(self):
@@ -64,10 +75,37 @@ class _FakeClient:
 
 def test_sheet_tab_is_replaced_not_appended_on_rerun():
     client = _FakeClient()
-    write_sheet([_lead()], "sheet-id", "dentist - Van Buren", "unused.json", client=client)
-    ws = write_sheet([_lead()], "sheet-id", "dentist - Van Buren", "unused.json", client=client)
+    write_sheet([_lead()], "sheet-id", "dentist - Van Buren", client)
+    ws = write_sheet([_lead()], "sheet-id", "dentist - Van Buren", client)
     assert len(client.book.sheets) == 1  # the second run reused the tab
     updates = [c for c in ws.calls if c[0] == "update"]
     assert updates[-1][2][0] == COLUMNS and len(updates[-1][2]) == 2
     assert ws.calls.count(("clear",)) == 2
     assert ("note", "A1", ATTRIBUTION) in ws.calls
+    assert ("resize", 0, len(COLUMNS)) in ws.calls  # every column, end index exclusive
+
+
+def test_connect_without_any_credentials_says_which_variables_to_set():
+    with pytest.raises(ValueError, match="GOOGLE_OAUTH_CLIENT_FILE"):
+        connect()
+
+
+def test_oauth_asks_for_spreadsheets_only(monkeypatch):
+    # A stand-in module: CI installs no extras, so the real gspread is absent there.
+    seen = {}
+    fake = types.SimpleNamespace(oauth=lambda **kw: seen.update(kw) or "client")
+    monkeypatch.setitem(sys.modules, "gspread", fake)
+    assert connect(oauth_client_file="client.json") == "client"
+    assert seen["scopes"] == ["https://www.googleapis.com/auth/spreadsheets"]
+    assert seen["credentials_filename"] == "client.json"
+
+
+def test_find_writes_the_sheet_through_the_given_client(fake_osm, tmp_path, capsys):
+    client = _FakeClient()
+    args = build_parser().parse_args(
+        ["find", "--what", "dentist", "--near", "Van Buren, AR", "--sheet", "sheet-id"]
+        + ["--data-dir", str(tmp_path)]
+    )
+    assert run_find(args, fake_osm, today="2026-11-30", sheets_client=client) == 0
+    assert [ws.title for ws in client.book.sheets] == ["dentist - Van Buren, AR"]
+    assert "wrote sheet tab 'dentist - Van Buren, AR'" in capsys.readouterr().out

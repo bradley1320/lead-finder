@@ -18,8 +18,8 @@ them for missing phones and emails; `--no-website` then keeps only businesses
 with no site found, which is a prospect list for selling websites.
 
 **State:** search, boundary search, merge, score, website check, CSV and the
-new-lead ledger work end to end and are tested (52 tests, no network); the
-Google Sheets writer is tested against a fake only. See [STATE.md](STATE.md).
+new-lead ledger and the Google Sheets writer work end to end against the live
+services, and are tested (55 tests, no network). See [STATE.md](STATE.md).
 
 ## What a run looks like
 
@@ -53,13 +53,27 @@ column; `--no-chains` drops them.
 
 ```powershell
 uv sync --extra sheets
-$env:GOOGLE_SERVICE_ACCOUNT_FILE = "C:\path\to\service-account.json"
+$env:GOOGLE_OAUTH_CLIENT_FILE = "C:\Users\you\.secrets\lead-finder-oauth-client.json"
 uv run lead-finder find --what dentist --near "Fort Smith, AR" --sheet <SHEET_ID>
 ```
 
-Create a service account in Google Cloud, enable the Sheets API, download its
-JSON key, and share the sheet with the account's email as an Editor. Each run
-replaces the tab named `<what> - <near>`, so the sheet mirrors the latest run.
+In Google Cloud: enable the Sheets API, set up the OAuth consent screen, and
+create an OAuth client of type **Desktop app**; download its JSON. Under
+**Google Auth Platform → Audience**, the user type must be **External** (in
+Testing, with your own Gmail added as a test user): **Internal** refuses any
+account that is not a member of the project's organization, which a gmail.com
+account never is, even when it owns that organization. The first
+run opens a browser to sign in, and the token is kept in
+`%APPDATA%\gspread\authorized_user.json`, outside the repo. Only the
+spreadsheets scope is requested.
+
+A service account also works (`GOOGLE_SERVICE_ACCOUNT_FILE`, sheet shared with
+its email), but new Google Cloud organizations block service-account key
+downloads by default (`iam.disableServiceAccountKeyCreation`), and that block
+is worth keeping.
+
+Each run replaces the tab named `<what> - <place>`, so the sheet mirrors the
+latest run.
 
 ## Limits, stated plainly
 
