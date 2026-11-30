@@ -1,0 +1,70 @@
+{
+  "version": 0.6,
+  "elements": [
+    {
+      "type": "node",
+      "id": 1001,
+      "lat": 35.3901,
+      "lon": -94.4102,
+      "tags": {
+        "amenity": "dentist",
+        "name": "Oakwood Family Dentistry",
+        "phone": "(479) 555-0127",
+        "website": "www.example-dental.com/",
+        "addr:housenumber": "5401",
+        "addr:street": "Garden Avenue",
+        "addr:city": "Fort Smith",
+        "addr:state": "AR",
+        "addr:postcode": "72903",
+        "opening_hours": "Mo-Th 08:00-17:00"
+      }
+    },
+    {
+      "type": "way",
+      "id": 2002,
+      "center": {"lat": 35.3903, "lon": -94.4100},
+      "tags": {
+        "amenity": "dentist",
+        "name": "Oakwood Family Dentistry LLC",
+        "email": "Front.Desk@example-dental.com"
+      }
+    },
+    {
+      "type": "node",
+      "id": 1003,
+      "lat": 35.4370,
+      "lon": -94.3480,
+      "tags": {
+        "healthcare": "dentist",
+        "name": "Van Buren Smiles",
+        "contact:phone": "+1 479 555 0140; +1 479 555 0141"
+      }
+    },
+    {
+      "type": "node",
+      "id": 1004,
+      "lat": 35.3500,
+      "lon": -94.3000,
+      "tags": {
+        "amenity": "dentist",
+        "name": "Aspen Dental",
+        "brand": "Aspen Dental",
+        "brand:wikidata": "Q4807808",
+        "phone": "+1-479-555-0199",
+        "website": "https://www.aspendental.com"
+      }
+    },
+    {
+      "type": "node",
+      "id": 1005,
+      "lat": 35.4000,
+      "lon": -94.3500,
+      "tags": {"amenity": "dentist"}
+    },
+    {
+      "type": "relation",
+      "id": 3006,
+      "tags": {"amenity": "dentist", "name": "No Coordinates Dental"}
+    }
+  ]
+}

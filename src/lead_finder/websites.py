@@ -1,0 +1,236 @@
+"""Find and read a lead's own website.
+
+Two jobs:
+
+1. **Find a site OpenStreetMap does not know about.** Guess the obvious domain
+   from the name (Riverbend Dental -> riverbenddental.com) and accept it only
+   if the page proves it is *this* business: the same phone number, or the same
+   name together with its street, town or state. A guessed domain that exists
+   but belongs to someone else is the failure being guarded against: the
+   Dental Central at dentalcentral.com may be in another state.
+2. **Fill gaps from the site.** Read the homepage, and a contact page if the
+   homepage shows no email, to fill a missing phone or email.
+
+robots.txt is honoured, every request has a short timeout, and no site gets
+more than three requests: robots.txt, the homepage, one contact page.
+
+"none found" means none of the guesses checked out. It does not prove the
+business has no website; it may use another name, a .net, or only Facebook.
+"""
+
+from __future__ import annotations
+
+import html as htmllib
+import re
+from dataclasses import dataclass
+from urllib.parse import unquote, urljoin, urlparse
+from urllib.robotparser import RobotFileParser
+
+import httpx
+
+from lead_finder.leads import SUFFIXES, Lead, name_key, normalize_phone, phone_key
+from lead_finder.net import USER_AGENT
+
+TIMEOUT = 10.0
+_PHONE = re.compile(
+    r"(?<!\d)(?:\+?1[\s.\-]?)?\(?([2-9]\d{2})\)?[\s.\-]?(\d{3})[\s.\-]?(\d{4})(?!\d)"
+)
+_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+_LINK = re.compile(r"<a\b[^>]*?href=[\"']([^\"'#]+)[\"'][^>]*>(.*?)</a>", re.I | re.S)
+# Addresses that turn up in page source but belong to a site builder or a
+# placeholder, never to the business.
+_JUNK_EMAIL = re.compile(
+    r"(sentry|wixpress|example\.(com|org)|domain\.com|email\.com|yourname|\.(png|jpe?g|gif|svg|webp)$)",
+    re.I,
+)
+
+
+US_STATES = {
+    "Alabama": "AL", "Alaska": "AK", "Arizona": "AZ", "Arkansas": "AR", "California": "CA",
+    "Colorado": "CO", "Connecticut": "CT", "Delaware": "DE", "Florida": "FL", "Georgia": "GA",
+    "Hawaii": "HI", "Idaho": "ID", "Illinois": "IL", "Indiana": "IN", "Iowa": "IA",
+    "Kansas": "KS", "Kentucky": "KY", "Louisiana": "LA", "Maine": "ME", "Maryland": "MD",
+    "Massachusetts": "MA", "Michigan": "MI", "Minnesota": "MN", "Mississippi": "MS",
+    "Missouri": "MO", "Montana": "MT", "Nebraska": "NE", "Nevada": "NV", "New Hampshire": "NH",
+    "New Jersey": "NJ", "New Mexico": "NM", "New York": "NY", "North Carolina": "NC",
+    "North Dakota": "ND", "Ohio": "OH", "Oklahoma": "OK", "Oregon": "OR", "Pennsylvania": "PA",
+    "Rhode Island": "RI", "South Carolina": "SC", "South Dakota": "SD", "Tennessee": "TN",
+    "Texas": "TX", "Utah": "UT", "Vermont": "VT", "Virginia": "VA", "Washington": "WA",
+    "West Virginia": "WV", "Wisconsin": "WI", "Wyoming": "WY", "District of Columbia": "DC",
+}  # fmt: skip
+
+
+@dataclass
+class Page:
+    url: str
+    html: str
+    text: str
+    phones: list[str]
+    emails: list[str]
+
+
+@dataclass
+class CheckSummary:
+    listed: int = 0
+    found: int = 0
+    none_found: int = 0
+    phones_added: int = 0
+    emails_added: int = 0
+
+
+def candidate_domains(name: str) -> list[str]:
+    """`A & E Auto Repair` -> [aeautorepair.com, aandeautorepair.com]."""
+    out: list[str] = []
+    for keep_and in (False, True):
+        drop = SUFFIXES - ({"and"} if keep_and else set())
+        text = name.lower().replace("&", " and ").replace("'", "")
+        words = [w for w in re.sub(r"[^a-z0-9 ]", " ", text).split() if w not in drop]
+        joined = "".join(words)
+        domain = f"{joined}.com"
+        if 3 <= len(joined) <= 40 and domain not in out:
+            out.append(domain)
+    return out
+
+
+class SiteReader:
+    """Fetches pages politely: robots.txt first, short timeouts, and a site
+    that does not answer at all is never asked twice."""
+
+    def __init__(self, client: httpx.Client):
+        self.client = client
+        self._robots: dict[str, RobotFileParser | bool] = {}
+        self._dead: set[str] = set()
+
+    def fetch(self, url: str) -> Page | None:
+        root = _root(url)
+        if root in self._dead or not self._allowed(url):
+            return None
+        try:
+            resp = self.client.get(url, timeout=TIMEOUT, follow_redirects=True)
+        except httpx.HTTPError:
+            self._dead.add(root)
+            return None
+        if resp.status_code != 200 or "html" not in resp.headers.get("content-type", ""):
+            return None
+        return parse_page(str(resp.url), resp.text)
+
+    def _allowed(self, url: str) -> bool:
+        root = _root(url)
+        if root not in self._robots:
+            self._robots[root] = self._load_robots(root)
+        rules = self._robots[root]
+        if isinstance(rules, bool):
+            return rules
+        return rules.can_fetch(USER_AGENT, url)
+
+    def _load_robots(self, root: str) -> RobotFileParser | bool:
+        try:
+            resp = self.client.get(root + "/robots.txt", timeout=TIMEOUT, follow_redirects=True)
+        except httpx.HTTPError:
+            self._dead.add(root)  # DNS or connection failure: the site is not there
+            return False
+        if resp.status_code in (401, 403):
+            return False  # the robots convention: a locked robots.txt means keep out
+        if resp.status_code >= 400:
+            return True  # no robots.txt: nothing is disallowed
+        rules = RobotFileParser()
+        rules.parse(resp.text.splitlines())
+        return rules
+
+
+def parse_page(url: str, source: str) -> Page:
+    text = _text(source)
+    # Links are URL-encoded: a live site wrote tel:+1-479-555-0157%20, and the
+    # "20" of the encoded space turned a good number into 13 digits.
+    hrefs = re.findall(r"href=[\"']tel:([^\"']+)", source, re.I)
+    tel = [normalize_phone(unquote(h).strip()) for h in hrefs]
+    seen = [normalize_phone("".join(m)) for m in _PHONE.findall(text)]
+    mailto = [unquote(m).strip() for m in re.findall(r"href=[\"']mailto:([^\"'?]+)", source, re.I)]
+    emails = [e.lower() for e in mailto + _EMAIL.findall(text) if not _JUNK_EMAIL.search(e)]
+    return Page(url=url, html=source, text=text, phones=_unique(tel + seen), emails=_unique(emails))
+
+
+def belongs_to(lead: Lead, page: Page, state_hint: str = "") -> bool:
+    """Is this page the website of this lead?"""
+    mine = phone_key(lead.phone)
+    if mine and any(phone_key(p) == mine for p in page.phones):
+        return True
+    page_words = f" {name_key(page.text)} "
+    name = name_key(lead.name)
+    if not name or f" {name} " not in page_words:
+        return False
+    # Pages write "Fort Smith, AR 72903" far more often than "Arkansas".
+    states = [state_hint, US_STATES.get(state_hint, "")] if state_hint else []
+    hints = [h for h in (lead.street, lead.city, *states) if h]
+    return any(f" {name_key(h)} " in page_words for h in hints)
+
+
+def contact_link(page: Page) -> str | None:
+    host = urlparse(page.url).netloc
+    for href, label in _LINK.findall(page.html):
+        if re.search(r"contact", href + " " + _text(label), re.I):
+            url = urljoin(page.url, href)
+            if urlparse(url).netloc == host:
+                return url
+    return None
+
+
+def enrich(leads: list[Lead], client: httpx.Client, state_hint: str = "") -> CheckSummary:
+    reader = SiteReader(client)
+    summary = CheckSummary()
+    for lead in leads:
+        page = None
+        if lead.website:
+            lead.web = "listed"
+            summary.listed += 1
+            page = reader.fetch(lead.website)
+        else:
+            for domain in candidate_domains(lead.name):
+                got = reader.fetch(f"https://{domain}")
+                if got and belongs_to(lead, got, state_hint):
+                    page = got
+                    lead.website = got.url.rstrip("/")
+                    lead.web = "found"
+                    summary.found += 1
+                    break
+            else:
+                lead.web = "none found"
+                summary.none_found += 1
+        if page:
+            _fill_contacts(lead, page, reader, summary)
+    return summary
+
+
+def _fill_contacts(lead: Lead, page: Page, reader: SiteReader, summary: CheckSummary) -> None:
+    phones, emails = list(page.phones), list(page.emails)
+    if not emails and (link := contact_link(page)):
+        if contact := reader.fetch(link):
+            phones += contact.phones
+            emails += contact.emails
+    # info@thedentist.com beats the web designer's address in the footer.
+    host = urlparse(page.url).netloc.removeprefix("www.")
+    emails.sort(key=lambda e: not e.endswith("@" + host))
+    added = []
+    if not lead.phone and phones:
+        lead.phone = phones[0]
+        added.append("phone")
+        summary.phones_added += 1
+    if not lead.email and emails:
+        lead.email = emails[0]
+        added.append("email")
+        summary.emails_added += 1
+    lead.from_site = ",".join(added)
+
+
+def _text(source: str) -> str:
+    source = re.sub(r"<(script|style|noscript)\b.*?</\1>", " ", source, flags=re.I | re.S)
+    return " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", source)).split())
+
+
+def _root(url: str) -> str:
+    parts = urlparse(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def _unique(items: list[str]) -> list[str]:
+    return list(dict.fromkeys(i for i in items if i))

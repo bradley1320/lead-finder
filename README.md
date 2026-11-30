@@ -1,0 +1,81 @@
+# lead-finder
+
+Finds local businesses of one type around a place, merges duplicates, scores
+each one by how reachable it is, and writes a ranked lead list to CSV or a
+Google Sheet. Re-run it weekly and it marks which leads are new.
+
+```bash
+uv sync
+uv run lead-finder find --what dentist --near "Fort Smith, AR" --radius 25mi
+uv run lead-finder find --what restaurant --in "Crawford County, AR" --check-websites
+uv run lead-finder find --what hair-salon --in "Crawford County, AR" --check-websites --no-website
+uv run lead-finder categories        # the presets; any OSM tag works too: --what shop=bakery
+```
+
+`--near` searches a circle; `--in` searches inside a county's or town's mapped
+border. `--check-websites` finds sites OpenStreetMap does not list and reads
+them for missing phones and emails; `--no-website` then keeps only businesses
+with no site found, which is a prospect list for selling websites.
+
+**State:** search, boundary search, merge, score, website check, CSV and the
+new-lead ledger work end to end and are tested (52 tests, no network); the
+Google Sheets writer is tested against a fake only. See [STATE.md](STATE.md).
+
+## What a run looks like
+
+```
+Van Buren, Crawford County, Arkansas, United States: dentist within 25mi
+  23 on OpenStreetMap, 5 skipped (no name or location), 0 duplicates merged, 18 leads, 18 new since the last run
+  with phone 28%, website 33%, email 0%, street address 44%
+  wrote out\dentist-van-buren-ar.csv
+```
+
+The completeness line is the point: it says how much of the list a caller can
+actually use before anyone pays for it.
+
+## How it works
+
+| Stage | Module | What it does |
+|---|---|---|
+| Place | `geocode.py` | Nominatim turns "Van Buren, AR" into coordinates, preferring a town over a same-named county, and caches the answer |
+| Search | `overpass.py` | One Overpass query for every tag in the category within the radius; retries when the shared server is busy |
+| Clean | `leads.py` | Phone numbers to `+1 479-555-0100`, websites given a scheme, address assembled |
+| Merge | `leads.py` | Same phone, or same name (minus "LLC", punctuation) within 250 m, is one business; the fuller record wins and inherits the other's fields |
+| Websites | `websites.py` | For a lead with no site, guesses the domain from the name and accepts it only if the page shows the same phone, or the same name with its street, town or state. Reads the homepage (and a contact page) for a missing phone or email. robots.txt honoured, at most 3 requests per site |
+| Score | `leads.py` | phone 40, website 25, email 15, street 10, hours 5, +5 if not a chain; 100 max |
+| Remember | `ledger.py` | SQLite of every id ever seen, so a rerun marks only genuinely new leads |
+| Write | `csv_out.py`, `sheets.py` | Same columns to both; CSV carries a BOM so Excel reads accents correctly |
+
+Chains are detected from OpenStreetMap's `brand` tag and flagged in a `chain`
+column; `--no-chains` drops them.
+
+## Google Sheets
+
+```powershell
+uv sync --extra sheets
+$env:GOOGLE_SERVICE_ACCOUNT_FILE = "C:\path\to\service-account.json"
+uv run lead-finder find --what dentist --near "Fort Smith, AR" --sheet <SHEET_ID>
+```
+
+Create a service account in Google Cloud, enable the Sheets API, download its
+JSON key, and share the sheet with the account's email as an Editor. Each run
+replaces the tab named `<what> - <near>`, so the sheet mirrors the latest run.
+
+## Limits, stated plainly
+
+- **Coverage depends on OpenStreetMap volunteers.** Around Van Buren, AR there
+  are dozens of dentists, lawyers and auto shops but no plumbers or
+  electricians, and only about a quarter of businesses have a phone number.
+  Cities are far better mapped than small towns.
+- **Inside Crawford County itself the map is sparse**: 25 restaurants, 11
+  salons, 3 auto shops, 2 lawyers. Most of the area's businesses sit across the
+  line in Fort Smith (Sebastian County), so `--near "Van Buren, AR"` finds more.
+- **"none found" is not "has no website".** It means no guessed `.com`
+  checked out. The business may use another name, a `.net`, or only Facebook.
+  Confirm before pitching.
+- **No owner names.** OSM records businesses, not people.
+- **No Google Maps.** Scraping it breaks Google's terms; this uses open data on purpose.
+
+Business data (c) OpenStreetMap contributors, available under the
+[Open Database License](https://www.openstreetmap.org/copyright). Anything you
+publish from it must carry that attribution.
