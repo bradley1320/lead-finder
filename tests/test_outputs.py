@@ -90,6 +90,12 @@ def test_connect_without_any_credentials_says_which_variables_to_set():
         connect()
 
 
+def test_missing_sheets_extra_says_how_to_install_it(monkeypatch):
+    monkeypatch.setitem(sys.modules, "gspread", None)  # makes `import gspread` fail
+    with pytest.raises(ValueError, match="uv sync --extra sheets"):
+        connect(oauth_client_file="client.json")
+
+
 def test_oauth_asks_for_spreadsheets_only(monkeypatch):
     # A stand-in module: CI installs no extras, so the real gspread is absent there.
     seen = {}
