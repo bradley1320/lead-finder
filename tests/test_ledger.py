@@ -1,0 +1,28 @@
+from lead_finder.leads import Lead
+from lead_finder.ledger import mark_seen
+
+
+def _lead(lead_id, merged=()):
+    lead = Lead(lead_id, "X", "dentist")
+    lead.merged_ids = list(merged)
+    return lead
+
+
+def test_first_run_everything_is_new_second_run_nothing_is(tmp_path):
+    db = tmp_path / "ledger.sqlite3"
+    assert mark_seen([_lead("osm:node/1"), _lead("osm:node/2")], db, "2026-11-30") == 2
+
+    again = [_lead("osm:node/1"), _lead("osm:node/2"), _lead("osm:node/3")]
+    assert mark_seen(again, db, "2026-12-07") == 1
+    assert [lead.is_new for lead in again] == [False, False, True]
+    assert again[0].first_seen == "2026-11-30"
+    assert again[2].first_seen == "2026-12-07"
+
+
+def test_lead_whose_surviving_id_changed_is_not_new(tmp_path):
+    db = tmp_path / "ledger.sqlite3"
+    mark_seen([_lead("osm:way/2002")], db, "2026-11-30")
+    # Next week the point wins the merge, and the building is the merged id.
+    swapped = _lead("osm:node/1001", merged=["osm:way/2002"])
+    assert mark_seen([swapped], db, "2026-12-07") == 0
+    assert swapped.first_seen == "2026-11-30"

@@ -1,0 +1,46 @@
+"""Remembers which leads earlier runs already found, so a weekly run can say
+what is new. A small SQLite file: one row per OSM id ever seen.
+
+A lead's id can change between runs when duplicates merge differently (the
+point gains a phone number and now beats the building outline), so a lead
+counts as already seen if *any* of its merged ids is in the ledger.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from lead_finder.leads import Lead
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS seen (
+    lead_id    TEXT PRIMARY KEY,
+    first_seen TEXT NOT NULL,
+    last_seen  TEXT NOT NULL
+)
+"""
+
+
+def mark_seen(leads: list[Lead], db_path: Path, today: str) -> int:
+    """Sets first_seen / is_new on each lead; returns how many are new."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    new = 0
+    with closing(sqlite3.connect(db_path)) as con, con:
+        con.execute(_SCHEMA)
+        for lead in leads:
+            ids = [lead.lead_id, *lead.merged_ids]
+            marks = ",".join("?" * len(ids))
+            row = con.execute(
+                f"SELECT MIN(first_seen) FROM seen WHERE lead_id IN ({marks})", ids
+            ).fetchone()
+            lead.first_seen = row[0] or today
+            lead.is_new = row[0] is None
+            new += lead.is_new
+            con.executemany(
+                "INSERT INTO seen (lead_id, first_seen, last_seen) VALUES (?, ?, ?) "
+                "ON CONFLICT(lead_id) DO UPDATE SET last_seen = excluded.last_seen",
+                [(i, lead.first_seen, today) for i in ids],
+            )
+    return new
