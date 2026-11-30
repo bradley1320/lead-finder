@@ -75,8 +75,21 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def run_find(args: argparse.Namespace, client: httpx.Client, today: str | None = None) -> int:
+def run_find(
+    args: argparse.Namespace,
+    client: httpx.Client,
+    today: str | None = None,
+    sheets_client=None,
+) -> int:
     filters = resolve(args.what)
+    if args.sheet and sheets_client is None:
+        # Sign in before the slow part, so a bad credential fails in seconds, not minutes.
+        from lead_finder.sheets import connect
+
+        sheets_client = connect(
+            oauth_client_file=os.environ.get("GOOGLE_OAUTH_CLIENT_FILE", ""),
+            service_account_file=os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", ""),
+        )
     cache = args.data_dir / "geocode-cache.json"
     if args.inside:
         where = args.inside
@@ -139,12 +152,8 @@ def run_find(args: argparse.Namespace, client: httpx.Client, today: str | None =
     if args.sheet:
         from lead_finder.sheets import tab_name, write_sheet
 
-        creds = os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", "")
-        if not creds:
-            print("  GOOGLE_SERVICE_ACCOUNT_FILE is not set; skipped the sheet", file=sys.stderr)
-            return 1
         tab = tab_name(args.what, where)
-        write_sheet(leads, args.sheet, tab, creds)
+        write_sheet(leads, args.sheet, tab, sheets_client)
         print(f"  wrote sheet tab {tab!r}")
 
     print(f"  {ATTRIBUTION}")
