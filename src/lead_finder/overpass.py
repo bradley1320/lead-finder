@@ -41,6 +41,41 @@ def build_area_query(filters: list[Filter], relation_id: int) -> str:
     )
 
 
+# Settlements a licence record's mailing town can name. Suburbs and
+# neighbourhoods are left out: a mailing address names the post-office town.
+PLACE_KINDS = "city|town|village|hamlet"
+
+
+# Each state the towns lie in, as an area element (tags only), followed by
+# that state's towns in the search as nodes with coordinates, then the names
+# of every village or larger in the whole state as nodes with tags only: a
+# hamlet in the search called Greenwood is not where a licensee whose mail
+# goes to Greenwood, the town of 9,500 a county away, lives. One is_in over
+# the whole set, then one area filter per state: is_in town by town took a
+# minute for 77 towns.
+_TOWNS_BY_STATE = (
+    '.t is_in->.wrap;area.wrap["admin_level"="4"]["ISO3166-2"]->.states;'
+    "foreach.states->.st(.st out tags;node.t(area.st);out;"
+    'node["place"~"^(city|town|village)$"](area.st);out tags;);'
+)
+
+
+def build_places_query(lat: float, lon: float, radius_m: int) -> str:
+    """Towns within a circle, grouped by state (see `_TOWNS_BY_STATE`)."""
+    around = f"(around:{radius_m},{lat:.6f},{lon:.6f})"
+    return (
+        f'[out:json][timeout:120];node["place"~"^({PLACE_KINDS})$"]{around}->.t;' + _TOWNS_BY_STATE
+    )
+
+
+def build_places_area_query(relation_id: int) -> str:
+    """Towns inside a mapped boundary, grouped by state."""
+    return (
+        f"[out:json][timeout:120];area(id:{AREA_OFFSET + relation_id})->.a;"
+        f'node["place"~"^({PLACE_KINDS})$"](area.a)->.t;' + _TOWNS_BY_STATE
+    )
+
+
 def fetch(
     query: str,
     client: httpx.Client,

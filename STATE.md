@@ -34,18 +34,18 @@ believes it.*
 - `--ghl` (2026-12-01): a HighLevel contact import file beside the CSV, built
   to HighLevel's help pages (E.164 phones, comma tags, a lead with no phone
   and no email left out). Not yet imported into a live account. 71 tests.
+- `--licenses` (2026-12-01, with `--what plumber`): Arkansas master plumbers
+  from the Department of Health's licensee lookup, with the holder's name,
+  phone, town and listed company; no street. Live: 2,944 master rows
+  statewide in 3 requests (6 s). Plumbers within 15mi of Van Buren: 0 on
+  OpenStreetMap, 125 licensed masters, 122 leads after 3 shared-phone
+  merges, all with a phone. Inside Crawford County: 59. 85 tests.
 
 ## What's next
 The tool was modelled on the Upwork post "Build me a reusable lead scraping +
 outreach plan for owner-operated plumbers (US)". Its #1 ask is the owner's
-name and a direct number, not office lines, which OpenStreetMap cannot give.
-In order:
-- Owner names for trades from state license records (licensed plumbers and
-  contractors are public, with the licensee's name), as a pluggable source
-  next to `overpass.py`. Also fixes OSM having almost no plumbers. Fill
-  `First Name` / `Last Name` in the GoHighLevel file from it. Not personal
-  cell numbers: that is paid people-search data, and sales texts to cells
-  fall under TCPA consent rules.
+name and a direct number, not office lines. OpenStreetMap cannot give it;
+`--licenses` now does, for Arkansas plumbers. In order:
 - Weekly schedule (Windows Task Scheduler or a GitHub Actions cron) and a
   one-page weekly playbook.
 - Multi-office practices: One orthodontist's two offices (Rogers and
@@ -62,6 +62,28 @@ In order:
 - Nothing.
 
 ## Decisions worth remembering
+- 2026-12-01: licence records keep masters only and drop the street. The
+  address of record is usually a home (a father and son apprentice share
+  one in Van Buren), and a caller needs name, phone and town. The phones
+  are often personal cells: the README says TCPA consent applies to
+  automated calls and texts.
+- 2026-12-01: the licence list is pulled statewide by licence type (three
+  requests) and filtered to the towns OpenStreetMap finds in the search,
+  rather than one request per town: fewer requests, and no town-name list
+  to keep. The records have no coordinates, so a lead sits at its town's
+  centre. The health department's own link to the lookup was dead (404);
+  the live table is adhplumbinghvacrlookup.arkansas.gov/
+  ProtectiveHealthCodesLicensee, posting to `.../Search`, the fields copied
+  from its gridBinder.js. No robots.txt, no posted terms, no export button.
+- 2026-12-01: a licensee's town is matched by name, but only to a town of
+  their own state, and a hamlet in the search is refused when a village or
+  larger of that name exists elsewhere in the state. First live runs put
+  licensees from Greenwood MS, Cottonwood AZ and Westville OK at same-named
+  places near Fort Smith, and Crawford County's Greenwood hamlet took the 14
+  licensees of Greenwood the town (Sebastian County). Checked by ZIP: after
+  the fix every lead's ZIP prefix fits its town (729 Arkansas, 749 Oklahoma).
+  The towns query gets each state with one is_in over the whole set; is_in
+  per town took a minute for 77 towns.
 - 2026-11-30: OAuth, not a service account. The user's Cloud project sits in an
   auto-created organization that enforces iam.disableServiceAccountKeyCreation,
   and that block is worth keeping. The consent screen had defaulted to

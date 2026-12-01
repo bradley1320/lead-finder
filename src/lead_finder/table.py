@@ -24,6 +24,7 @@ _TABLE: list[tuple[str, Callable[[Lead], object]]] = [
     ("name", lambda lead: lead.name),
     # Beside the name, so a caller sees "this is a franchise" before dialling.
     ("chain", lambda lead: _yes(lead.chain)),
+    ("owner", lambda lead: lead.owner),
     ("category", lambda lead: lead.category),
     ("phone", lambda lead: lead.phone),
     ("website", lambda lead: lead.website),
@@ -36,6 +37,7 @@ _TABLE: list[tuple[str, Callable[[Lead], object]]] = [
     ("postcode", lambda lead: lead.postcode),
     ("distance_mi", lambda lead: lead.distance_mi),
     ("hours", lambda lead: lead.hours),
+    ("license", lambda lead: lead.license),
     ("first_seen", lambda lead: lead.first_seen),
     ("lead_id", lambda lead: lead.lead_id),
     ("osm_url", lambda lead: lead.osm_url),

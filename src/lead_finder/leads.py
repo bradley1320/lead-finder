@@ -34,7 +34,9 @@ INDEPENDENT_BONUS = 5
 SAME_PLACE_KM = 0.25
 # "la heurta" vs "la huerta" is 0.89; "beauty lounge" vs "nikki s beauty lounge" is 0.76.
 NEAR_NAME = 0.85
-_FILLABLE = ("phone", "website", "email", "street", "city", "state", "postcode", "hours")
+_FILLABLE = (
+    "phone", "website", "email", "street", "city", "state", "postcode", "hours", "owner", "license",
+)  # fmt: skip
 SUFFIXES = {"llc", "inc", "co", "company", "corp", "pllc", "pa", "pc", "ltd", "the", "and"}
 
 
@@ -61,6 +63,8 @@ class Lead:
     merged_ids: list[str] = field(default_factory=list)
     web: str = ""  # "listed" (in OSM), "found" (guessed and verified), "none found", "" unchecked
     from_site: str = ""  # which fields were read off the business's own website
+    owner: str = ""  # the licence holder's name, from state licence records (licenses.py)
+    license: str = ""  # "MP1001, expires 12/31/2026"
 
     @property
     def osm_url(self) -> str:
@@ -96,7 +100,7 @@ def from_element(el: dict, category: str, origin_lat: float, origin_lon: float) 
         hours=first("opening_hours"),
         lat=float(lat),
         lon=float(lon),
-        distance_mi=round(_km(origin_lat, origin_lon, float(lat), float(lon)) / 1.609344, 1),
+        distance_mi=distance_mi(origin_lat, origin_lon, float(lat), float(lon)),
         chain=bool(tags.get("brand") or tags.get("brand:wikidata"))
         or name_key(name) in _chain_keys(category),
     )
@@ -139,6 +143,10 @@ def dedupe(leads: list[Lead]) -> list[Lead]:
         for name in _FILLABLE:
             if not getattr(twin, name) and getattr(lead, name):
                 setattr(twin, name, getattr(lead, name))
+        # A licence record named after its holder takes the business's name
+        # from a twin that has one: OSM's listing, or a co-licensee's record.
+        if twin.owner and twin.name == twin.owner and lead.name != lead.owner:
+            twin.name = lead.name
         twin.chain = twin.chain or lead.chain
         twin.merged_ids.append(lead.lead_id)
     return kept
@@ -188,6 +196,10 @@ def phone_key(phone: str) -> str:
 def name_key(name: str) -> str:
     words = re.sub(r"[^a-z0-9 ]", " ", name.lower().replace("&", " and ")).split()
     return " ".join(w for w in words if w not in SUFFIXES)
+
+
+def distance_mi(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    return round(_km(lat1, lon1, lat2, lon2) / 1.609344, 1)
 
 
 def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
