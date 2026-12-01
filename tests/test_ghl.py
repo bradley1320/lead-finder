@@ -33,3 +33,11 @@ def test_e164_converts_us_numbers_only():
     assert e164("(479) 555-0100") == "+14795550100"
     assert e164("+44 20 7946 0958") == "+44 20 7946 0958"  # not +1 and its last ten digits
     assert e164("") == ""
+
+
+def test_owner_names_split_for_a_greeting():
+    from lead_finder.ghl import split_name
+
+    assert split_name("Tom Lee Hart") == ("Tom", "Hart")
+    assert split_name("John Smith Jr") == ("John", "Smith Jr")
+    assert split_name("Cher") == ("Cher", "")

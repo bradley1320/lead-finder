@@ -6,8 +6,8 @@ own help pages (help.gohighlevel.com, read 2026-12-01) set the rules followed
 here:
 
 - A contact needs a first name, an email or a phone. OpenStreetMap has no
-  owner names, so a lead with neither phone nor email cannot be imported and
-  is left out rather than sent to fail.
+  owner names (licence records do), so a lead with no owner, phone or email
+  cannot be imported and is left out rather than sent to fail.
 - Phones import most reliably as E.164 (+14795550100); the pages disagree on
   whether dashes and spaces are accepted.
 - Several tags share one cell, separated by commas.
@@ -41,17 +41,38 @@ def e164(phone: str) -> str:
     return f"+1{digits}" if len(digits) == 10 else phone
 
 
+_NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}
+
+
+def split_name(full: str) -> tuple[str, str]:
+    """'Tom Lee Hart' -> ('Tom', 'Hart'); 'John Smith Jr' ->
+    ('John', 'Smith Jr'). A middle name is dropped: "Hi Tom Lee" reads
+    worse in a text than "Hi Tom"."""
+    words = full.split()
+    if len(words) < 2:
+        return full, ""
+    last = words[-1]
+    if last.lower().rstrip(".") in _NAME_SUFFIXES and len(words) > 2:
+        last = f"{words[-2]} {last}"
+    return words[0], last
+
+
 def tags(lead: Lead) -> str:
     out = ["lead-finder", lead.category]
     if lead.chain:
         out.append("chain")
     if lead.web == "none found":
         out.append("no website found")
+    if lead.license:
+        out.append("licensed master plumber")
     return ",".join(out)
 
 
 _TABLE: list[tuple[str, Callable[[Lead], object]]] = [
-    ("Company Name", lambda lead: lead.name),
+    ("First Name", lambda lead: split_name(lead.owner)[0]),
+    ("Last Name", lambda lead: split_name(lead.owner)[1]),
+    # A licence holder with no company on record is a person, not a company.
+    ("Company Name", lambda lead: "" if lead.name == lead.owner else lead.name),
     ("Phone", lambda lead: e164(lead.phone)),
     ("Email", lambda lead: lead.email),
     ("Website", lambda lead: lead.website),
@@ -68,9 +89,9 @@ COLUMNS = [name for name, _ in _TABLE]
 
 
 def write_ghl(leads: list[Lead], path: Path) -> tuple[Path, int]:
-    """Returns the path and how many leads were left out for having no phone
-    and no email."""
-    usable = [lead for lead in leads if lead.phone or lead.email]
+    """Returns the path and how many leads were left out for having no owner
+    name, no phone and no email."""
+    usable = [lead for lead in leads if lead.owner or lead.phone or lead.email]
     path.parent.mkdir(parents=True, exist_ok=True)
     # Plain UTF-8: a byte-order mark can glue itself to the first header
     # (U+FEFF + "Company Name") in importers that do not expect one.

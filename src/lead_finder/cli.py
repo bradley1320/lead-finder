@@ -2,7 +2,7 @@
 
 lead-finder find --what dentist --near "Fort Smith, AR" --radius 25mi
 lead-finder find --what auto-repair --in "Crawford County, AR" --check-websites
-lead-finder find --what plumber --near "Tulsa, OK" --ghl
+lead-finder find --what plumber --near "Van Buren, AR" --licenses --ghl
 lead-finder categories
 """
 
@@ -23,7 +23,13 @@ from lead_finder.geocode import geocode
 from lead_finder.leads import completeness, dedupe, from_element, score
 from lead_finder.ledger import mark_seen
 from lead_finder.net import make_client
-from lead_finder.overpass import build_area_query, build_query, fetch
+from lead_finder.overpass import (
+    build_area_query,
+    build_places_area_query,
+    build_places_query,
+    build_query,
+    fetch,
+)
 from lead_finder.table import ATTRIBUTION
 
 PROG = "lead-finder"
@@ -51,6 +57,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-website", action="store_true", help="keep only leads with no website found"
     )
     find.add_argument("--no-chains", action="store_true", help="drop chains and franchises")
+    find.add_argument(
+        "--licenses",
+        action="store_true",
+        help="with --what plumber: add Arkansas master plumbers, with their names, "
+        "from the state's licence records",
+    )
     find.add_argument("--min-score", type=int, default=0, help="drop leads scoring below this")
     find.add_argument("--csv", type=Path, help="output file (default out/<what>-<place>.csv)")
     find.add_argument("--sheet", help="Google Sheet ID to write to (needs the sheets extra)")
@@ -88,6 +100,9 @@ def run_find(
     sheets_client=None,
 ) -> int:
     filters = resolve(args.what)
+    if args.licenses and args.what.strip().lower() != "plumber":
+        raise ValueError("--licenses covers plumbers only: use it with --what plumber")
+    today = today or dt.date.today().isoformat()
     if args.sheet and sheets_client is None:
         # Sign in before the slow part, so a bad credential fails in seconds, not minutes.
         from lead_finder.sheets import connect
@@ -101,10 +116,13 @@ def run_find(
         where = args.inside
         place = geocode(where, client, cache, boundary=True)
         query, scope = build_area_query(filters, place.osm_id), "inside the boundary"
+        places_query = build_places_area_query(place.osm_id)
     else:
         where = args.near
         place = geocode(where, client, cache)
-        query = build_query(filters, place.lat, place.lon, parse_radius(args.radius))
+        radius_m = parse_radius(args.radius)
+        query = build_query(filters, place.lat, place.lon, radius_m)
+        places_query = build_places_query(place.lat, place.lon, radius_m)
         scope = f"within {args.radius}"
 
     elements = fetch(query, client)
@@ -114,6 +132,14 @@ def run_find(
         if (lead := from_element(el, args.what, place.lat, place.lon)) is not None
     ]
     skipped = len(elements) - len(leads)
+    licensed = 0
+    if args.licenses:
+        from lead_finder.licenses import fetch_masters, to_leads
+
+        towns = fetch(places_query, client)
+        extra = to_leads(fetch_masters(client), towns, args.what, place.lat, place.lon, today)
+        licensed = len(extra)
+        leads += extra
     found = len(leads)
     leads = dedupe(leads)
     merged = found - len(leads)
@@ -124,8 +150,11 @@ def run_find(
     if args.check_websites:
         from lead_finder.websites import enrich
 
-        print(f"  checking websites for {len(leads)} leads...", file=sys.stderr)
-        checked = enrich(leads, client, state_hint=place.state)
+        # A licence holder with no company name has nothing to guess a domain
+        # from: johnsmith.com is some other John Smith's.
+        to_check = [lead for lead in leads if not (lead.owner and lead.name == lead.owner)]
+        print(f"  checking websites for {len(to_check)} leads...", file=sys.stderr)
+        checked = enrich(to_check, client, state_hint=place.state)
 
     for lead in leads:
         lead.score = score(lead)
@@ -134,14 +163,16 @@ def run_find(
     leads = [lead for lead in leads if lead.score >= args.min_score]
     leads.sort(key=lambda lead: (-lead.score, lead.distance_mi, lead.name))
 
-    new = mark_seen(leads, args.data_dir / "ledger.sqlite3", today or dt.date.today().isoformat())
+    new = mark_seen(leads, args.data_dir / "ledger.sqlite3", today)
     csv_path = args.csv or args.data_dir / f"{slug(args.what)}-{slug(where)}.csv"
     write_csv(leads, csv_path)
 
     print(f"{place.name}: {args.what} {scope}")
+    from_licenses = f"{licensed} master plumbers from Arkansas licences, " if args.licenses else ""
     print(
         f"  {len(elements)} on OpenStreetMap, {skipped} skipped (no name or location), "
-        f"{merged} duplicates merged, {len(leads)} leads, {new} new since the last run"
+        f"{from_licenses}{merged} duplicates merged, {len(leads)} leads, "
+        f"{new} new since the last run"
     )
     if checked:
         print(
@@ -158,7 +189,7 @@ def run_find(
         from lead_finder.ghl import write_ghl
 
         ghl_path, left_out = write_ghl(leads, csv_path.with_name(f"{csv_path.stem}-ghl.csv"))
-        note = f"; {left_out} left out with no phone or email" if left_out else ""
+        note = f"; {left_out} left out with no name, phone or email" if left_out else ""
         print(f"  wrote {ghl_path} ({len(leads) - left_out} contacts for GoHighLevel{note})")
 
     if args.sheet:
@@ -169,6 +200,10 @@ def run_find(
         print(f"  wrote sheet tab {tab!r}")
 
     print(f"  {ATTRIBUTION}")
+    if args.licenses:
+        from lead_finder.licenses import SOURCE
+
+        print(f"  {SOURCE}")
     return 0
 
 

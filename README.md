@@ -19,7 +19,7 @@ with no site found, which is a prospect list for selling websites.
 
 **State:** search, boundary search, merge, score, website check, CSV and the
 new-lead ledger and the Google Sheets writer work end to end against the live
-services, and are tested (71 tests, no network). See [STATE.md](STATE.md).
+services, and are tested (85 tests, no network). See [STATE.md](STATE.md).
 
 ## What a run looks like
 
@@ -42,6 +42,7 @@ actually use before anyone pays for it.
 | Clean | `leads.py` | Phone numbers to `+1 479-555-0100`, websites given a scheme, address assembled |
 | Merge | `leads.py` | Same phone, or same name (minus "LLC", punctuation) within 250 m, is one business. A nearly-same name (a typo) within 250 m merges too, but only when one record has neither phone nor street. The fuller record wins and inherits the other's fields |
 | Websites | `websites.py` | For a lead with no site, guesses the domain from the name and accepts it only if the page shows the same phone, or the same name with its street, town or state. Reads the homepage (and a contact page) for a missing phone or email. An email is taken only on the business's own domain (or one sharing its first letters with the site or the name), or at a free provider like Gmail: another company's address on the page is usually the web designer's. robots.txt honoured, at most 3 requests per site |
+| Licences | `licenses.py` | With `--licenses`: Arkansas master plumbers from the state's licence lookup, placed at their town, merged like any other record |
 | Score | `leads.py` | phone 40, website 25, email 15, street 10, hours 5, +5 if not a chain; 100 max |
 | Remember | `ledger.py` | SQLite of every id ever seen, so a rerun marks only genuinely new leads |
 | Write | `csv_out.py`, `sheets.py`, `ghl.py` | Same columns to the CSV and the sheet; CSV carries a BOM so Excel reads accents correctly. `--ghl` adds a HighLevel import file |
@@ -91,9 +92,9 @@ HighLevel's contact import (Contacts, then Import): `Company Name`, `Phone` as
 business, and `chain` or `no website found` where they apply, so dropping
 franchises or pulling a website-sales list is one tag filter in HighLevel.
 
-- HighLevel refuses a contact with no name, email or phone, and OpenStreetMap
-  has no owner names, so a lead with neither phone nor email is left out. The
-  run says how many. Pair it with `--check-websites`: for dentists within
+- HighLevel refuses a contact with no name, email or phone, and only licence
+  records (below) carry a person's name, so a lead with no owner, phone or
+  email is left out. The run says how many. Pair it with `--check-websites`: for dentists within
   15mi of Springdale, AR it raised the importable contacts from 23 of 79 to
   62 of 79.
 - `Lead Score` fills only if a Number custom field of that name exists before
@@ -104,6 +105,43 @@ franchises or pulling a website-sales list is one tag filter in HighLevel.
 
 The file follows HighLevel's published import rules; it has not yet been
 imported into a live HighLevel account.
+
+## Licensed plumbers (Arkansas)
+
+OpenStreetMap has almost no plumbers and never an owner's name. `--licenses`
+(with `--what plumber`) adds Arkansas's master plumbers from the Department of
+Health's public licensee lookup: the licence holder's name, the phone they gave
+the state, their town, and their company when they listed one.
+
+```bash
+uv run lead-finder find --what plumber --near "Van Buren, AR" --radius 15mi --licenses --ghl
+```
+
+- **Masters only.** Journeymen and apprentices work under a master, and
+  inspectors work for cities, so a master licence is the nearest the records
+  come to "owns the business". Expired licences are dropped.
+- **No street addresses.** The address of record is usually the licensee's
+  home, and a caller needs a name, a number and a town. Each lead sits at its
+  town's centre (towns come from one OpenStreetMap query), so its distance is
+  the town's.
+- **Town names are matched with care.** A licensee matches a town only in
+  their own state: Arkansas licenses plumbers who live in Greenwood,
+  Mississippi. And a hamlet inside the search does not take licensees whose
+  town of that name is a larger place elsewhere: Crawford County has a hamlet
+  called Greenwood, but its 14 "Greenwood" licensees live in the town of 9,500
+  in Sebastian County. The towns query can take a minute when Overpass is busy.
+- A licensee whose phone matches a mapped business merges into it and lends it
+  the owner's name. The GoHighLevel file gets `First Name` and `Last Name`.
+- With `--check-websites`, a licensee with a company name gets the usual
+  domain guess; one listed under their own name does not, because
+  johnsmith.com is some other John Smith's.
+- **The phones are often personal cells.** Automated calls and marketing texts
+  to a cell phone need the person's prior consent under the TCPA. Check that
+  before texting a list.
+- Three requests per run: about 3,000 masters statewide, 1,000 per request.
+  The state's site has changed before (its own link to the search was dead in
+  December 2026); if it changes again the run stops with a message instead of
+  reporting zero plumbers.
 
 ## Limits, stated plainly
 
@@ -119,7 +157,9 @@ imported into a live HighLevel account.
   Confirm before pitching.
 - **Chain flags miss small chains.** A three-location local group has no
   `brand` tag and is not in the brand index, so it reads as independent.
-- **No owner names.** OSM records businesses, not people.
+- **No owner names, except licensed Arkansas plumbers.** OSM records
+  businesses, not people. Licence records name people, but each state runs its
+  own lookup, and only Arkansas plumbing is wired in.
 - **No Google Maps.** Scraping it breaks Google's terms; this uses open data on purpose.
 
 Business data (c) OpenStreetMap contributors, available under the

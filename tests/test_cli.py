@@ -110,3 +110,36 @@ def test_ghl_writes_an_import_file_beside_the_csv(fake_osm, tmp_path, capsys):
     ]
     assert [r["Phone"] for r in rows] == ["+14795550127", "+14795550199", "+14795550140"]
     assert rows[1]["Tags"] == "lead-finder,dentist,chain"
+
+
+def test_licenses_add_named_master_plumbers(fake_osm, tmp_path, capsys):
+    fake_osm.licensees = [
+        ("Jim Moss", "Master Plumber License", "MP1001", "12/31/2026", "4795550101",
+         "Moss Plumbing", "", "Van Buren", "AR", "72956"),
+        ("Ann Roe", "Master Plumber License", "MP1002", "12/31/2026", "4795550102",
+         "1511 Saratoga Dr", "", "Alma", "AR", "72921"),
+    ]  # fmt: skip
+    argv = ["find", "--what", "plumber", "--near", "Van Buren, AR", "--licenses", "--ghl"]
+    argv += ["--check-websites", "--data-dir", str(tmp_path)]
+    assert run_find(build_parser().parse_args(argv), fake_osm, today="2026-12-01") == 0
+
+    out = capsys.readouterr().out
+    assert "2 master plumbers from Arkansas licences" in out
+    assert "Arkansas Department of Health" in out
+    rows = {r["owner"]: r for r in _rows(tmp_path / "plumber-van-buren-ar.csv") if r["owner"]}
+    assert rows["Jim Moss"]["name"] == "Moss Plumbing"
+    assert rows["Ann Roe"]["license"] == "MP1002, expires 12/31/2026"
+    # A company name is worth guessing a domain from; a person's name is not.
+    assert "mossplumbing.com/robots.txt" in fake_osm.calls
+    assert not any("annroe" in call for call in fake_osm.calls)
+
+    ghl = {r["Last Name"]: r for r in _rows(tmp_path / "plumber-van-buren-ar-ghl.csv")}
+    assert (ghl["Moss"]["First Name"], ghl["Moss"]["Company Name"]) == ("Jim", "Moss Plumbing")
+    assert ghl["Roe"]["Company Name"] == ""  # a person, not a company
+    assert "licensed master plumber" in ghl["Moss"]["Tags"]
+
+
+def test_licenses_refuse_a_trade_the_records_do_not_cover(fake_osm, tmp_path):
+    argv = ["find", "--what", "dentist", "--near", "Van Buren, AR", "--licenses"]
+    with pytest.raises(ValueError, match="plumbers only"):
+        run_find(build_parser().parse_args(argv + ["--data-dir", str(tmp_path)]), fake_osm)

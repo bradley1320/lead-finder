@@ -43,6 +43,37 @@ CRAWFORD_HIT = [
 ]
 
 
+# Towns an Overpass place query returns around Van Buren.
+TOWNS = [
+    {
+        "type": "node",
+        "lat": 35.4368,
+        "lon": -94.3483,
+        "tags": {"name": "Van Buren", "place": "city"},
+    },
+    {
+        "type": "node",
+        "lat": 35.3859,
+        "lon": -94.3985,
+        "tags": {"name": "Fort Smith", "place": "city"},
+    },
+    {"type": "node", "lat": 35.4776, "lon": -94.2219, "tags": {"name": "Alma", "place": "city"}},
+]
+
+
+def licensee_table(rows: list[tuple]) -> str:
+    """The state's licensee grid as its search answers it: a button cell, then
+    ten NOWRAP cells per row."""
+    head = "<tr>" + "<th>Licensee Name</th>" * 10 + "</tr>"
+    body = "".join(
+        "<tr><td><div class='gridButtonColumn'></div></td>"
+        + "".join(f"<td NOWRAP>{c}</td>" for c in row)
+        + "</tr>"
+        for row in rows
+    )
+    return f"<table>{head}{body}</table><span>Items: {len(rows)}</span>"
+
+
 def html_page(body: str) -> httpx.Response:
     return httpx.Response(
         200, text=f"<html><body>{body}</body></html>", headers={"content-type": "text/html"}
@@ -58,7 +89,8 @@ def overpass_elements() -> list[dict]:
 def fake_osm(overpass_elements):
     """A client whose Nominatim and Overpass are canned. `calls` records
     host+path of every request; `queries` the Overpass query text; `sites`
-    maps host -> {path: Response or exception} for fake business websites."""
+    maps host -> {path: Response or exception} for fake business websites;
+    `licensees` is the rows the state licence search answers with."""
     calls: list[str] = []
     queries: list[str] = []
     sites: dict[str, dict] = {}
@@ -70,8 +102,14 @@ def fake_osm(overpass_elements):
             q = request.url.params.get("q", "").lower()
             return httpx.Response(200, json=CRAWFORD_HIT if "crawford" in q else NOMINATIM_HIT)
         if host == "overpass-api.de":
-            queries.append(httpx.QueryParams(request.content.decode()).get("data", ""))
+            query = httpx.QueryParams(request.content.decode()).get("data", "")
+            queries.append(query)
+            if '"place"' in query:
+                return httpx.Response(200, json={"elements": TOWNS})
             return httpx.Response(200, json={"elements": overpass_elements})
+        if host == "adhplumbinghvacrlookup.arkansas.gov":
+            html = licensee_table(client.licensees)
+            return httpx.Response(200, json={"Success": True, "Html": html})
         answer = sites.get(host, {}).get(request.url.path)
         if isinstance(answer, Exception):
             raise answer
@@ -83,5 +121,6 @@ def fake_osm(overpass_elements):
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
     client.calls, client.queries, client.sites = calls, queries, sites
+    client.licensees = []
     yield client
     client.close()
