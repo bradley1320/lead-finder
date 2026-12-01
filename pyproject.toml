@@ -7,7 +7,7 @@ name = "lead-finder"
 version = "0.1.0"
 description = "Finds local businesses around a place from OpenStreetMap, dedupes and scores them as sales leads, and writes them to CSV and Google Sheets"
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "All rights reserved. Portfolio sample: see LICENSE." }
 requires-python = ">=3.12"
 authors = [{ name = "bradley1320" }]
 dependencies = [

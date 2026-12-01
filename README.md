@@ -191,3 +191,7 @@ Monday: check the log, work the new leads, import to GoHighLevel.
 Business data (c) OpenStreetMap contributors, available under the
 [Open Database License](https://www.openstreetmap.org/copyright). Anything you
 publish from it must carry that attribution.
+
+## Licence
+
+Shared as a portfolio sample: all rights reserved, see [LICENSE](LICENSE).
