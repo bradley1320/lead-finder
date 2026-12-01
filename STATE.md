@@ -29,8 +29,8 @@ believes it.*
   63 tests.
 
 ## What's next
-- Re-run Crawford County restaurants to the sheet and retake the portfolio
-  screenshot (it showed the La Heurta duplicate and an unflagged Whataburger).
+- Portfolio: the 2026-12-01 sheet screenshot (24 restaurants, `chain` beside
+  `name`) is retaken but not yet on Upwork; the user wants to discuss it first.
 - On a chain's site (many locations, many phones) `_fill_contacts` takes the
   first phone it sees, which may be another location's. Skip the phone read
   when the site lists more than a few numbers.

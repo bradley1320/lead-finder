@@ -25,6 +25,11 @@ def test_csv_has_a_bom_for_excel_and_round_trips(tmp_path):
     assert rows[1][COLUMNS.index("osm_url")] == "https://www.openstreetmap.org/node/1"
 
 
+def test_chain_flag_sits_beside_the_name():
+    # Off to the right it was out of view on a laptop-width sheet.
+    assert COLUMNS.index("chain") == COLUMNS.index("name") + 1
+
+
 def test_tab_name_strips_characters_sheets_refuses():
     assert tab_name("shop=bakery", "Fort Smith, AR / 25mi") == "shop=bakery - Fort Smith, AR   25mi"
 
