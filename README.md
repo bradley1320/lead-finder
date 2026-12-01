@@ -19,7 +19,7 @@ with no site found, which is a prospect list for selling websites.
 
 **State:** search, boundary search, merge, score, website check, CSV and the
 new-lead ledger and the Google Sheets writer work end to end against the live
-services, and are tested (56 tests, no network). See [STATE.md](STATE.md).
+services, and are tested (63 tests, no network). See [STATE.md](STATE.md).
 
 ## What a run looks like
 
@@ -40,14 +40,21 @@ actually use before anyone pays for it.
 | Place | `geocode.py` | Nominatim turns "Van Buren, AR" into coordinates, preferring a town over a same-named county, and caches the answer |
 | Search | `overpass.py` | One Overpass query for every tag in the category within the radius; retries when the shared server is busy |
 | Clean | `leads.py` | Phone numbers to `+1 479-555-0100`, websites given a scheme, address assembled |
-| Merge | `leads.py` | Same phone, or same name (minus "LLC", punctuation) within 250 m, is one business; the fuller record wins and inherits the other's fields |
+| Merge | `leads.py` | Same phone, or same name (minus "LLC", punctuation) within 250 m, is one business. A nearly-same name (a typo) within 250 m merges too, but only when one record has neither phone nor street. The fuller record wins and inherits the other's fields |
 | Websites | `websites.py` | For a lead with no site, guesses the domain from the name and accepts it only if the page shows the same phone, or the same name with its street, town or state. Reads the homepage (and a contact page) for a missing phone or email. robots.txt honoured, at most 3 requests per site |
 | Score | `leads.py` | phone 40, website 25, email 15, street 10, hours 5, +5 if not a chain; 100 max |
 | Remember | `ledger.py` | SQLite of every id ever seen, so a rerun marks only genuinely new leads |
 | Write | `csv_out.py`, `sheets.py` | Same columns to both; CSV carries a BOM so Excel reads accents correctly |
 
-Chains are detected from OpenStreetMap's `brand` tag and flagged in a `chain`
-column; `--no-chains` drops them.
+Chains are flagged in a `chain` column; `--no-chains` drops them. A chain is
+a record with OpenStreetMap's `brand` tag, or a name that the
+[name-suggestion-index](https://github.com/osmlab/name-suggestion-index) lists
+as a US brand of the same kind of business. Mappers often skip the tag:
+Whataburger in Crawford County has none. "Same kind" matters, because across
+all kinds a local body shop called Finish Line matches the shoe-store chain.
+Restaurants also check fast food and cafés, and auto repair checks tyre shops.
+The brand names ship in `src/lead_finder/chains.json` (BSD-3-Clause, notice
+inside); refresh it with `uv run python -m lead_finder.chains`.
 
 ## Google Sheets
 
@@ -87,6 +94,8 @@ latest run.
 - **"none found" is not "has no website".** It means no guessed `.com`
   checked out. The business may use another name, a `.net`, or only Facebook.
   Confirm before pitching.
+- **Chain flags miss small chains.** A three-location local group has no
+  `brand` tag and is not in the brand index, so it reads as independent.
 - **No owner names.** OSM records businesses, not people.
 - **No Google Maps.** Scraping it breaks Google's terms; this uses open data on purpose.
 

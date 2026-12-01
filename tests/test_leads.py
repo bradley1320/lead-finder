@@ -59,6 +59,57 @@ def test_same_name_far_apart_is_two_businesses():
     assert len(dedupe([a, b])) == 2
 
 
+def test_misspelt_bare_shape_merges_into_the_business_beside_it():
+    # Crawford County, AR: the restaurant, and its patio roof traced 40 m away with a typo.
+    full = Lead(
+        "osm:way/1292475533",
+        "La Huerta",
+        "restaurant",
+        phone="+1 479-555-0131",
+        street="1915 Main Street",
+        lat=35.4368343,
+        lon=-94.3387704,
+    )
+    roof = Lead("osm:way/1302965974", "La Heurta", "restaurant", lat=35.4368024, lon=-94.3383242)
+    kept = dedupe([roof, full])
+    assert [lead.name for lead in kept] == ["La Huerta"]
+    assert kept[0].merged_ids == ["osm:way/1302965974"]
+
+
+def test_similar_names_next_door_stay_two_when_both_are_reachable():
+    a = Lead("osm:node/1", "Pizza Hut", "restaurant", phone="+1 479-555-0100", lat=35.0, lon=-94.0)
+    b = Lead("osm:node/2", "Pizza Hub", "restaurant", phone="+1 479-555-0199", lat=35.0, lon=-94.0)
+    assert len(dedupe([a, b])) == 2
+
+
+def test_misspelt_bare_shape_in_another_town_stays_separate():
+    van_buren = Lead(
+        "osm:node/1", "La Huerta", "restaurant", phone="+1 479-555-0131", lat=35.4368, lon=-94.3388
+    )
+    fort_smith = Lead("osm:node/2", "La Heurta", "restaurant", lat=35.3859, lon=-94.3985)
+    assert len(dedupe([van_buren, fort_smith])) == 2
+
+
+def _element(name: str, **tags: str) -> dict:
+    return {"type": "node", "id": 1, "lat": 35.44, "lon": -94.34, "tags": {"name": name, **tags}}
+
+
+def test_chain_is_recognised_by_name_when_the_brand_tag_is_missing():
+    # Mapped as a restaurant, filed as fast food in the brand index.
+    lead = from_element(_element("Whataburger", amenity="restaurant"), "restaurant", *ORIGIN)
+    assert lead.chain
+    lube = from_element(_element("Jiffy Lube", shop="car_repair"), "auto-repair", *ORIGIN)
+    assert lube.chain
+
+
+def test_brand_of_an_unrelated_kind_does_not_make_a_chain():
+    # Finish Line is a shoe-store chain; this one is a body shop.
+    lead = from_element(_element("Finish Line", shop="car_repair"), "auto-repair", *ORIGIN)
+    assert not lead.chain
+    local = from_element(_element("La Huerta", amenity="restaurant"), "restaurant", *ORIGIN)
+    assert not local.chain
+
+
 def test_chain_is_flagged_and_scores_below_an_equal_independent(overpass_elements):
     leads = {lead.name: lead for lead in _leads(overpass_elements)}
     assert leads["Aspen Dental"].chain and not leads["Van Buren Smiles"].chain

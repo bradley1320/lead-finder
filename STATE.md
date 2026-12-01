@@ -20,11 +20,17 @@ believes it.*
   found, 17 none found), salons 11 (all none found), dentists 2, auto 3. All
   five verified finds were checked by hand and are the right businesses.
 
+- Chain detection by name (2026-12-01): US brand names from the
+  name-suggestion-index, limited to the lead's kind of business plus close
+  kinds, bundled as `chains.json`. On the saved Nov 30 runs it adds Whataburger
+  (no `brand` tag) and agrees with every tagged chain.
+- Near-name merge (2026-12-01): "La Heurta", a patio roof traced 40 m from
+  La Huerta (1915 Main St, Van Buren) with no phone or street, now merges in.
+  63 tests.
+
 ## What's next
-- **Chain detection by name.** Whataburger, Cracker Barrel, Waffle House and
-  Chili's in Crawford County carry no `brand` tag, so they are not flagged and
-  pollute the `--no-website` prospect list. OSM's name-suggestion-index is the
-  curated brand list to match against.
+- Re-run Crawford County restaurants to the sheet and retake the portfolio
+  screenshot (it showed the La Heurta duplicate and an unflagged Whataburger).
 - On a chain's site (many locations, many phones) `_fill_contacts` takes the
   first phone it sees, which may be another location's. Skip the phone read
   when the site lists more than a few numbers.
@@ -51,5 +57,14 @@ believes it.*
 - 2026-11-30: merge on phone OR (name minus suffixes AND within 250 m). Name
   alone merged two "Main Street Dental"s in different towns; distance alone
   merged neighbours in one strip mall.
+- 2026-12-01: a near-same name (difflib ratio >= 0.85) merges only within
+  250 m AND when one side has neither phone nor street. There are three real
+  La Huertas (two in Fort Smith, one in Van Buren); fuzzy names without the
+  distance and bare-record conditions would fold real locations together.
+- 2026-12-01: brand names are matched within the lead's kind of business, not
+  across all kinds. Across all kinds, "Finish Line" (a Van Buren body shop)
+  matched the shoe chain. Cracker Barrel, Chili's and Waffle House DO carry a
+  `brand` tag here; only Whataburger lacked one (an earlier note said all four
+  did, which was wrong).
 - 2026-11-30: a settlement beats a same-named county in geocoding. The first
   live run searched Van Buren County (central AR) and found nothing.

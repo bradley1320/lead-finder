@@ -5,11 +5,16 @@ Three things here are judgement calls, so they are written down:
 - **Duplicates.** One business is often mapped twice in OSM: a point for the
   sign and an outline for the building. Two leads are the same business if they
   share a phone number, or if their names match once punctuation and suffixes
-  like "LLC" are stripped and they sit within 250 m of each other. The more
+  like "LLC" are stripped and they sit within 250 m of each other. Within that
+  distance a name that is only nearly the same (a typo: "La Heurta" beside
+  "La Huerta") also merges, but only when one of the two has neither a phone
+  nor a street: a bare shape, like a patio roof traced separately. Two
+  reachable businesses with similar names next door stay two. The more
   complete record is kept and the other one's missing fields are copied in.
-- **Chains.** A `brand` tag in OSM marks a chain or franchise. Chains are kept
-  but flagged, because an owner-operated shop and a franchise location are
-  different sales conversations.
+- **Chains.** A `brand` tag in OSM marks a chain or franchise, and so does a
+  name the name-suggestion-index lists as a US brand of the same kind
+  (`chains.py`). Chains are kept but flagged, because an owner-operated shop
+  and a franchise location are different sales conversations.
 - **Score.** 0-100, weighted by how reachable the lead is: a phone number is
   worth most, then a website, then an email, then a street address.
 """
@@ -19,10 +24,16 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field, fields
+from difflib import SequenceMatcher
+from functools import cache
+
+from lead_finder import chains
 
 WEIGHTS = {"phone": 40, "website": 25, "email": 15, "street": 10, "hours": 5}
 INDEPENDENT_BONUS = 5
 SAME_PLACE_KM = 0.25
+# "la heurta" vs "la huerta" is 0.89; "beauty lounge" vs "nikki s beauty lounge" is 0.76.
+NEAR_NAME = 0.85
 _FILLABLE = ("phone", "website", "email", "street", "city", "state", "postcode", "hours")
 SUFFIXES = {"llc", "inc", "co", "company", "corp", "pllc", "pa", "pc", "ltd", "the", "and"}
 
@@ -86,7 +97,8 @@ def from_element(el: dict, category: str, origin_lat: float, origin_lon: float) 
         lat=float(lat),
         lon=float(lon),
         distance_mi=round(_km(origin_lat, origin_lon, float(lat), float(lon)) / 1.609344, 1),
-        chain=bool(tags.get("brand") or tags.get("brand:wikidata")),
+        chain=bool(tags.get("brand") or tags.get("brand:wikidata"))
+        or name_key(name) in _chain_keys(category),
     )
 
 
@@ -154,9 +166,18 @@ def _same_business(a: Lead, b: Lead) -> bool:
     pa, pb = phone_key(a.phone), phone_key(b.phone)
     if pa and pa == pb:
         return True
-    return name_key(a.name) == name_key(b.name) and (
-        _km(a.lat, a.lon, b.lat, b.lon) <= SAME_PLACE_KM
-    )
+    if _km(a.lat, a.lon, b.lat, b.lon) > SAME_PLACE_KM:
+        return False
+    ka, kb = name_key(a.name), name_key(b.name)
+    if ka == kb:
+        return True
+    bare = not (a.phone or a.street) or not (b.phone or b.street)
+    return bare and SequenceMatcher(None, ka, kb).ratio() >= NEAR_NAME
+
+
+@cache
+def _chain_keys(category: str) -> frozenset[str]:
+    return frozenset(filter(None, map(name_key, chains.names(category))))
 
 
 def phone_key(phone: str) -> str:

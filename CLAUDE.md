@@ -20,6 +20,8 @@ adherence measurably drops.
   forbid it.
 - **ODbL attribution** must travel with published output: CLI prints it, the
   Sheet carries it as a note on A1, README states it.
+- **`chains.json` is generated.** Never hand-edit it; rerun
+  `uv run python -m lead_finder.chains`. It must keep the index's BSD notice.
 - Tests use `httpx.MockTransport` (see `tests/conftest.py`); no test may touch
   the network.
 
