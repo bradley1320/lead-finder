@@ -40,14 +40,22 @@ believes it.*
   statewide in 3 requests (6 s). Plumbers within 15mi of Van Buren: 0 on
   OpenStreetMap, 125 licensed masters, 122 leads after 3 shared-phone
   merges, all with a phone. Inside Crawford County: 59. 85 tests.
+- Weekly runs (2026-12-01): `lead-finder weekly searches.toml` runs a TOML
+  list of searches (all validated first; a failure is reported and the rest
+  run; exit 1 if any failed), `scripts/schedule-weekly.ps1` registers a
+  Monday 7:00 Windows task, `PLAYBOOK.md` is the one-page weekly routine.
+  "New" now means first seen today, so a same-day rerun keeps the marks.
+  Live: a two-search weekly run (Alma dentists, Crawford County plumbers)
+  completed, 59 new. The scheduled task itself is not registered yet. 91 tests.
 
 ## What's next
 The tool was modelled on the Upwork post "Build me a reusable lead scraping +
 outreach plan for owner-operated plumbers (US)". Its #1 ask is the owner's
 name and a direct number, not office lines. OpenStreetMap cannot give it;
-`--licenses` now does, for Arkansas plumbers. In order:
-- Weekly schedule (Windows Task Scheduler or a GitHub Actions cron) and a
-  one-page weekly playbook.
+`--licenses` now does, for Arkansas plumbers. Next:
+- Register the weekly task on the user's PC (their call) and set the Google
+  OAuth app to In production, or the weekly sheet write fails after 7 days.
+- Decide whether to make the repo public (the user's call, after this work).
 - Multi-office practices: One orthodontist's two offices (Rogers and
   Bentonville) both got the same number read off one site, and the second
   pediatric practice's office got the first one's number. A caller
@@ -62,6 +70,11 @@ name and a direct number, not office lines. OpenStreetMap cannot give it;
 - Nothing.
 
 ## Decisions worth remembering
+- 2026-12-01: the schedule is a Windows scheduled task, not a GitHub Actions
+  cron. A cloud run would need the Google refresh token stored as a repo
+  secret and the ledger carried between runs; a local task keeps both on
+  the user's PC. The task runs only while the user is signed in, so the
+  Google sign-in in %APPDATA% is reachable.
 - 2026-12-01: licence records keep masters only and drop the street. The
   address of record is usually a home (a father and son apprentice share
   one in Van Buren), and a caller needs name, phone and town. The phones

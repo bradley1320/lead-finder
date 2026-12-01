@@ -3,6 +3,7 @@
 lead-finder find --what dentist --near "Fort Smith, AR" --radius 25mi
 lead-finder find --what auto-repair --in "Crawford County, AR" --check-websites
 lead-finder find --what plumber --near "Van Buren, AR" --licenses --ghl
+lead-finder weekly searches.toml
 lead-finder categories
 """
 
@@ -73,6 +74,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     find.add_argument("--data-dir", type=Path, default=Path("out"), help="cache and ledger dir")
 
+    weekly = sub.add_parser("weekly", help="run every search in a TOML file (for a schedule)")
+    weekly.add_argument("config", type=Path, help="e.g. searches.toml; see searches.example.toml")
+
     sub.add_parser("categories", help="list the category presets")
     return parser
 
@@ -98,7 +102,10 @@ def run_find(
     client: httpx.Client,
     today: str | None = None,
     sheets_client=None,
+    stats: dict | None = None,
 ) -> int:
+    """`stats`, when given, is filled with the run's counts for a caller
+    running several searches (weekly.py)."""
     filters = resolve(args.what)
     if args.licenses and args.what.strip().lower() != "plumber":
         raise ValueError("--licenses covers plumbers only: use it with --what plumber")
@@ -164,6 +171,8 @@ def run_find(
     leads.sort(key=lambda lead: (-lead.score, lead.distance_mi, lead.name))
 
     new = mark_seen(leads, args.data_dir / "ledger.sqlite3", today)
+    if stats is not None:
+        stats.update(leads=len(leads), new=new)
     csv_path = args.csv or args.data_dir / f"{slug(args.what)}-{slug(where)}.csv"
     write_csv(leads, csv_path)
 
@@ -172,7 +181,7 @@ def run_find(
     print(
         f"  {len(elements)} on OpenStreetMap, {skipped} skipped (no name or location), "
         f"{from_licenses}{merged} duplicates merged, {len(leads)} leads, "
-        f"{new} new since the last run"
+        f"{new} new today"
     )
     if checked:
         print(
@@ -214,11 +223,15 @@ def main(argv: list[str] | None = None) -> int:
         for name, filters in sorted(PRESETS.items()):
             print(f"{name:14} {', '.join(f'{k}={v}' for k, v in filters)}")
         return 0
-    if args.command == "find":
+    if args.command in ("find", "weekly"):
         try:
             with make_client() as client:
+                if args.command == "weekly":
+                    from lead_finder.weekly import load, run_weekly
+
+                    return run_weekly(load(args.config, parser), client)
                 return run_find(args, client)
-        except (ValueError, LookupError) as exc:
+        except (ValueError, LookupError, OSError) as exc:
             print(f"{PROG}: {exc}", file=sys.stderr)
             return 2
         except httpx.HTTPError as exc:

@@ -22,3 +22,7 @@ _*/
 **/_*.txt
 out/*
 !out/.gitkeep
+
+# --- weekly searches -------------------------------------------------------
+# Your own list; searches.example.toml is the committed template.
+searches.toml

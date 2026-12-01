@@ -71,7 +71,7 @@ def test_find_end_to_end_against_canned_osm(fake_osm, tmp_path, capsys):
 
     out = capsys.readouterr().out
     assert "6 on OpenStreetMap, 2 skipped (no name or location), 1 duplicates merged" in out
-    assert "3 leads, 3 new since the last run" in out
+    assert "3 leads, 3 new today" in out
     assert "OpenStreetMap contributors" in out
 
     with (tmp_path / "dentist-van-buren-ar.csv").open(encoding="utf-8-sig", newline="") as fh:
@@ -85,7 +85,7 @@ def test_find_end_to_end_against_canned_osm(fake_osm, tmp_path, capsys):
 
     # Same run next week: nothing new, and first_seen keeps the original date.
     assert run_find(args, fake_osm, today="2026-12-07") == 0
-    assert "0 new since the last run" in capsys.readouterr().out
+    assert "0 new today" in capsys.readouterr().out
 
 
 def test_no_chains_drops_the_franchise(fake_osm, tmp_path, capsys):

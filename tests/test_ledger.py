@@ -26,3 +26,13 @@ def test_lead_whose_surviving_id_changed_is_not_new(tmp_path):
     swapped = _lead("osm:node/1001", merged=["osm:way/2002"])
     assert mark_seen([swapped], db, "2026-12-07") == 0
     assert swapped.first_seen == "2026-11-30"
+
+
+def test_a_rerun_the_same_day_keeps_the_new_marks(tmp_path):
+    db = tmp_path / "ledger.sqlite3"
+    mark_seen([_lead("osm:node/1")], db, "2026-11-30")
+    assert mark_seen([_lead("osm:node/1"), _lead("osm:node/2")], db, "2026-12-07") == 1
+    # The weekly run failed halfway; it is run again that afternoon.
+    rerun = [_lead("osm:node/1"), _lead("osm:node/2")]
+    assert mark_seen(rerun, db, "2026-12-07") == 1
+    assert [lead.is_new for lead in rerun] == [False, True]
