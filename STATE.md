@@ -27,12 +27,27 @@ believes it.*
 - Near-name merge (2026-12-01): "La Heurta", a patio roof traced 40 m from
   La Huerta (1915 Main St, Van Buren) with no phone or street, now merges in.
   63 tests.
+- Portfolio (2026-12-01): the NWA dentist sheet is the second image on the
+  Upwork lead-finder entry; the Crawford County card stays the cover. Chosen
+  over Tulsa: dentists within 15mi of Springdale gave 79 leads, phone 78%,
+  website 84%, email 28% (Tulsa: 90 leads, 59% / 52% / 18%).
+- `--ghl` (2026-12-01): a HighLevel contact import file beside the CSV, built
+  to HighLevel's help pages (E.164 phones, comma tags, a lead with no phone
+  and no email left out). Not yet imported into a live account. 71 tests.
 
 ## What's next
-- Portfolio: the user chose NWA over Crawford County for the screenshot.
-  Live 2026-12-01, dentists within 15mi of Springdale: 79 leads, phone 78%,
-  website 84%, email 28% (Tulsa at the same radius: 90 leads, 59% / 52% /
-  18%). Sheet tab `dentist - Springdale, AR` is written; not yet on Upwork.
+The tool was modelled on the Upwork post "Build me a reusable lead scraping +
+outreach plan for owner-operated plumbers (US)". Its #1 ask is the owner's
+name and a direct number, not office lines, which OpenStreetMap cannot give.
+In order:
+- Owner names for trades from state license records (licensed plumbers and
+  contractors are public, with the licensee's name), as a pluggable source
+  next to `overpass.py`. Also fixes OSM having almost no plumbers. Fill
+  `First Name` / `Last Name` in the GoHighLevel file from it. Not personal
+  cell numbers: that is paid people-search data, and sales texts to cells
+  fall under TCPA consent rules.
+- Weekly schedule (Windows Task Scheduler or a GitHub Actions cron) and a
+  one-page weekly playbook.
 - Multi-office practices: One orthodontist's two offices (Rogers and
   Bentonville) both got the same number read off one site, and the second
   pediatric practice's office got the first one's number. A caller
@@ -42,9 +57,6 @@ believes it.*
   when the site lists more than a few numbers.
 - Try `.net` / town-suffixed domains (`ninjaexpressvanburen.com` style) for
   "none found" leads; measure how many it recovers before keeping it.
-- Weekly schedule (Windows Task Scheduler or a GitHub Actions cron).
-- A second source for trades OSM lacks (state licensing board lookups), as a
-  pluggable source next to `overpass.py`.
 
 ## What's blocked
 - Nothing.

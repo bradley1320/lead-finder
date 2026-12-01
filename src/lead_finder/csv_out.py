@@ -2,7 +2,9 @@
 
 Encoded as UTF-8 *with* a byte-order mark: without it, Excel on Windows opens
 the file as the local code page and turns "Jose's Cafe" with an accent into
-mojibake. Google Sheets and CRMs like GoHighLevel ignore the mark.
+mojibake. Google Sheets ignores the mark. The GoHighLevel file (`ghl.py`) is
+written without one: an importer that does not expect it can read it as
+part of the first header.
 """
 
 from __future__ import annotations
