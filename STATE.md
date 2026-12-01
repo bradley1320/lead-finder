@@ -29,8 +29,14 @@ believes it.*
   63 tests.
 
 ## What's next
-- Portfolio: the 2026-12-01 sheet screenshot (24 restaurants, `chain` beside
-  `name`) is retaken but not yet on Upwork; the user wants to discuss it first.
+- Portfolio: the user chose NWA over Crawford County for the screenshot.
+  Live 2026-12-01, dentists within 15mi of Springdale: 79 leads, phone 78%,
+  website 84%, email 28% (Tulsa at the same radius: 90 leads, 59% / 52% /
+  18%). Sheet tab `dentist - Springdale, AR` is written; not yet on Upwork.
+- Multi-office practices: One orthodontist's two offices (Rogers and
+  Bentonville) both got the same number read off one site, and the second
+  pediatric practice's office got the first one's number. A caller
+  reaches the practice either way, but the list dials one desk twice.
 - On a chain's site (many locations, many phones) `_fill_contacts` takes the
   first phone it sees, which may be another location's. Skip the phone read
   when the site lists more than a few numbers.
@@ -66,5 +72,10 @@ believes it.*
   matched the shoe chain. Cracker Barrel, Chili's and Waffle House DO carry a
   `brand` tag here; only Whataburger lacked one (an earlier note said all four
   did, which was wrong).
+- 2026-12-01: an email read off a site is kept only on the site's domain, a
+  sibling (first 5 letters match the site's or the name's domain), or a free
+  provider. On NWA dentists the old first-address rule wrote example@mail.com
+  (a form placeholder) and team@webagency.com (the site's builder) into the
+  list; the cost is myoak@parentdentalgroup.com, a parent company's.
 - 2026-11-30: a settlement beats a same-named county in geocoding. The first
   live run searched Van Buren County (central AR) and found nothing.
