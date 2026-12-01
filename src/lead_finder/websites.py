@@ -21,6 +21,7 @@ business has no website; it may use another name, a .net, or only Facebook.
 from __future__ import annotations
 
 import html as htmllib
+import os
 import re
 from dataclasses import dataclass
 from urllib.parse import unquote, urljoin, urlparse
@@ -38,11 +39,18 @@ _PHONE = re.compile(
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _LINK = re.compile(r"<a\b[^>]*?href=[\"']([^\"'#]+)[\"'][^>]*>(.*?)</a>", re.I | re.S)
 # Addresses that turn up in page source but belong to a site builder or a
-# placeholder, never to the business.
+# placeholder, never to the business. Placeholders are caught by the mailbox
+# name too: a Rogers dentist's template showed example@mail.com.
 _JUNK_EMAIL = re.compile(
-    r"(sentry|wixpress|example\.(com|org)|domain\.com|email\.com|yourname|\.(png|jpe?g|gif|svg|webp)$)",
+    r"(sentry|wixpress|example\.(com|org|net)|domain\.com|email\.com|yourname|yourdomain"
+    r"|^(example|test|your|name|email|user|someone)@|\.(png|jpe?g|gif|svg|webp)$)",
     re.I,
 )
+FREE_MAIL = {
+    "gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "aol.com", "icloud.com", "me.com",
+    "live.com", "msn.com", "comcast.net", "att.net", "sbcglobal.net", "cox.net", "bellsouth.net",
+}  # fmt: skip
+SIBLING_PREFIX = 5
 
 
 US_STATES = {
@@ -202,14 +210,20 @@ def enrich(leads: list[Lead], client: httpx.Client, state_hint: str = "") -> Che
 
 
 def _fill_contacts(lead: Lead, page: Page, reader: SiteReader, summary: CheckSummary) -> None:
-    phones, emails = list(page.phones), list(page.emails)
+    host = urlparse(page.url).netloc.lower().removeprefix("www.")
+
+    def rank(email: str) -> int | None:
+        return email_rank(email, host, lead.name)
+
+    phones = list(page.phones)
+    # A designer's address in the homepage footer must not stop the contact
+    # page from being read, so only usable addresses count as found.
+    emails = [e for e in page.emails if rank(e) is not None]
     if not emails and (link := contact_link(page)):
         if contact := reader.fetch(link):
             phones += contact.phones
-            emails += contact.emails
-    # info@thedentist.com beats the web designer's address in the footer.
-    host = urlparse(page.url).netloc.removeprefix("www.")
-    emails.sort(key=lambda e: not e.endswith("@" + host))
+            emails += [e for e in contact.emails if rank(e) is not None]
+    emails.sort(key=rank)  # stable: page order within a rank
     added = []
     if not lead.phone and phones:
         lead.phone = phones[0]
@@ -220,6 +234,29 @@ def _fill_contacts(lead: Lead, page: Page, reader: SiteReader, summary: CheckSum
         added.append("email")
         summary.emails_added += 1
     lead.from_site = ",".join(added)
+
+
+def email_rank(email: str, host: str, name: str = "") -> int | None:
+    """How surely an address on a business's site is the business's own.
+
+    0 on the site's domain. 1 on a sibling domain whose first five letters
+    match the site's or the business name's (office@ridgeperio.com on
+    ridgeimplantsandperio.com; frontdesk@mapleleafdental.com for Maple
+    Leaf Dental on mytowndentist.com). 2 at a free provider, which
+    small offices use a lot. None for any other company's domain: on a small
+    business's site that is most often whoever built the site
+    (team@webagency.com on a Rogers dentist's page), and a lead list that
+    sends a sales call to the web designer is worse than one with a blank.
+    """
+    domain = email.rpartition("@")[2]
+    if domain == host:
+        return 0
+    ours = [host, *candidate_domains(name)] if name else [host]
+    if any(len(os.path.commonprefix([domain, d])) >= SIBLING_PREFIX for d in ours):
+        return 1
+    if domain in FREE_MAIL:
+        return 2
+    return None
 
 
 def _text(source: str) -> str:
