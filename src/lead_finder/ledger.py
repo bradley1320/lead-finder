@@ -4,6 +4,10 @@ what is new. A small SQLite file: one row per OSM id ever seen.
 A lead's id can change between runs when duplicates merge differently (the
 point gains a phone number and now beats the building outline), so a lead
 counts as already seen if *any* of its merged ids is in the ledger.
+
+"New" means first seen today, not "never seen before this run": a weekly run
+that fails halfway and is rerun the same day must not lose the new marks of
+the searches that had already finished.
 """
 
 from __future__ import annotations
@@ -36,7 +40,7 @@ def mark_seen(leads: list[Lead], db_path: Path, today: str) -> int:
                 f"SELECT MIN(first_seen) FROM seen WHERE lead_id IN ({marks})", ids
             ).fetchone()
             lead.first_seen = row[0] or today
-            lead.is_new = row[0] is None
+            lead.is_new = lead.first_seen == today
             new += lead.is_new
             con.executemany(
                 "INSERT INTO seen (lead_id, first_seen, last_seen) VALUES (?, ?, ?) "

@@ -1,0 +1,21 @@
+# The searches a weekly run makes. Copy this file to searches.toml (which git
+# ignores) and edit it; `uv run lead-finder weekly searches.toml` runs every
+# [[search]] below, and scripts/schedule-weekly.ps1 runs that on a timer.
+#
+# Each key is a `find` option without its dashes, spelled as on the command
+# line; `true` turns a flag on. `uv run lead-finder find --help` lists them.
+
+[[search]]
+what = "plumber"
+near = "Van Buren, AR"
+radius = "25mi"
+licenses = true        # Arkansas master plumbers, with the owner's name
+check-websites = true  # look for sites OpenStreetMap does not list
+ghl = true             # also write out/plumber-van-buren-ar-ghl.csv for GoHighLevel
+
+[[search]]
+what = "dentist"
+near = "Springdale, AR"
+radius = "15mi"
+check-websites = true
+# sheet = "your-google-sheet-id"  # needs `uv sync --extra sheets` and a Google sign-in

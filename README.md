@@ -19,13 +19,13 @@ with no site found, which is a prospect list for selling websites.
 
 **State:** search, boundary search, merge, score, website check, CSV and the
 new-lead ledger and the Google Sheets writer work end to end against the live
-services, and are tested (85 tests, no network). See [STATE.md](STATE.md).
+services, and are tested (91 tests, no network). See [STATE.md](STATE.md).
 
 ## What a run looks like
 
 ```
 Van Buren, Crawford County, Arkansas, United States: dentist within 25mi
-  23 on OpenStreetMap, 5 skipped (no name or location), 0 duplicates merged, 18 leads, 18 new since the last run
+  23 on OpenStreetMap, 5 skipped (no name or location), 0 duplicates merged, 18 leads, 18 new today
   with phone 28%, website 33%, email 0%, street address 44%
   wrote out\dentist-van-buren-ar.csv
 ```
@@ -44,7 +44,7 @@ actually use before anyone pays for it.
 | Websites | `websites.py` | For a lead with no site, guesses the domain from the name and accepts it only if the page shows the same phone, or the same name with its street, town or state. Reads the homepage (and a contact page) for a missing phone or email. An email is taken only on the business's own domain (or one sharing its first letters with the site or the name), or at a free provider like Gmail: another company's address on the page is usually the web designer's. robots.txt honoured, at most 3 requests per site |
 | Licences | `licenses.py` | With `--licenses`: Arkansas master plumbers from the state's licence lookup, placed at their town, merged like any other record |
 | Score | `leads.py` | phone 40, website 25, email 15, street 10, hours 5, +5 if not a chain; 100 max |
-| Remember | `ledger.py` | SQLite of every id ever seen, so a rerun marks only genuinely new leads |
+| Remember | `ledger.py` | SQLite of every id ever seen, so a lead is `new` only on the day it is first found |
 | Write | `csv_out.py`, `sheets.py`, `ghl.py` | Same columns to the CSV and the sheet; CSV carries a BOM so Excel reads accents correctly. `--ghl` adds a HighLevel import file |
 
 Chains are flagged in a `chain` column; `--no-chains` drops them. A chain is
@@ -142,6 +142,32 @@ uv run lead-finder find --what plumber --near "Van Buren, AR" --radius 15mi --li
   The state's site has changed before (its own link to the search was dead in
   December 2026); if it changes again the run stops with a message instead of
   reporting zero plumbers.
+
+## Weekly runs
+
+List the searches once in `searches.toml` (copy `searches.example.toml`; each
+key is a `find` option without its dashes), then:
+
+```powershell
+uv run lead-finder weekly searches.toml                                 # every search, now
+powershell -ExecutionPolicy Bypass -File scripts\schedule-weekly.ps1   # every Monday 7:00
+```
+
+The schedule is a Windows scheduled task that runs as you while you are
+signed in, catches up at the next start if the PC was off, and appends to
+`out\weekly.log`. Every search is checked before any runs, so a typo costs a
+second, not a morning. A search that fails (Overpass busy, a site changed) is
+reported and the rest still run. "New" means first seen today, so rerunning
+a half-failed Monday keeps the new marks.
+
+Google sign-ins from an OAuth app left in **Testing** expire after 7 days, so
+a weekly sheet write fails on its second week unless the app is set to **In
+production** (Google Auth Platform, Audience; an unverified app still works
+for its owner). The CSV and GoHighLevel files are written first either way,
+and the log says how to sign in again.
+
+[PLAYBOOK.md](PLAYBOOK.md) is the one page for whoever works the list each
+Monday: check the log, work the new leads, import to GoHighLevel.
 
 ## Limits, stated plainly
 
