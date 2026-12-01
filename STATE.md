@@ -27,10 +27,9 @@ believes it.*
 - Near-name merge (2026-12-01): "La Heurta", a patio roof traced 40 m from
   La Huerta (1915 Main St, Van Buren) with no phone or street, now merges in.
   63 tests.
-- Portfolio (2026-12-01): the NWA dentist sheet is the second image on the
-  Upwork lead-finder entry; the Crawford County card stays the cover. Chosen
-  over Tulsa: dentists within 15mi of Springdale gave 79 leads, phone 78%,
-  website 84%, email 28% (Tulsa: 90 leads, 59% / 52% / 18%).
+- Live 2026-12-01 with `--check-websites`: dentists within 15mi of
+  Springdale, AR gave 79 leads, phone 78%, website 84%, email 28%; Tulsa at
+  the same radius gave 90 leads, 59% / 52% / 18%.
 - `--ghl` (2026-12-01): a HighLevel contact import file beside the CSV, built
   to HighLevel's help pages (E.164 phones, comma tags, a lead with no phone
   and no email left out). Not yet imported into a live account. 71 tests.
@@ -49,14 +48,14 @@ believes it.*
   completed, 59 new. The scheduled task itself is not registered yet. 91 tests.
 
 ## What's next
-The tool was modelled on the Upwork post "Build me a reusable lead scraping +
-outreach plan for owner-operated plumbers (US)". Its #1 ask is the owner's
-name and a direct number, not office lines. OpenStreetMap cannot give it;
-`--licenses` now does, for Arkansas plumbers. Next:
-- Register the weekly task on the user's PC (their call) and set the Google
-  OAuth app to In production, or the weekly sheet write fails after 7 days.
-- Decide whether to make the repo public (the user's call, after this work).
-- Multi-office practices: One orthodontist's two offices (Rogers and
+The tool was modelled on a real job post asking for a reusable lead system
+for owner-operated plumbers. Its #1 ask is the owner's name and a direct
+number, not office lines. OpenStreetMap cannot give it; `--licenses` now
+does, for Arkansas plumbers. Next:
+- To run weekly: register the task (`scripts/schedule-weekly.ps1`) and set
+  the Google OAuth app to In production, or the weekly sheet write fails
+  after 7 days.
+- Multi-office practices: one orthodontist's two offices (Rogers and
   Bentonville) both got the same number read off one site, and the second
   pediatric practice's office got the first one's number. A caller
   reaches the practice either way, but the list dials one desk twice.
@@ -73,8 +72,8 @@ name and a direct number, not office lines. OpenStreetMap cannot give it;
 - 2026-12-01: the schedule is a Windows scheduled task, not a GitHub Actions
   cron. A cloud run would need the Google refresh token stored as a repo
   secret and the ledger carried between runs; a local task keeps both on
-  the user's PC. The task runs only while the user is signed in, so the
-  Google sign-in in %APPDATA% is reachable.
+  the PC. The task runs only while its owner is signed in, so the Google
+  sign-in in %APPDATA% is reachable.
 - 2026-12-01: licence records keep masters only and drop the street. The
   address of record is usually a home (a father and son apprentice share
   one in Van Buren), and a caller needs name, phone and town. The phones
@@ -97,11 +96,11 @@ name and a direct number, not office lines. OpenStreetMap cannot give it;
   the fix every lead's ZIP prefix fits its town (729 Arkansas, 749 Oklahoma).
   The towns query gets each state with one is_in over the whole set; is_in
   per town took a minute for 77 towns.
-- 2026-11-30: OAuth, not a service account. The user's Cloud project sits in an
-  auto-created organization that enforces iam.disableServiceAccountKeyCreation,
+- 2026-11-30: OAuth, not a service account. The Google Cloud project sits in
+  an auto-created organization that enforces iam.disableServiceAccountKeyCreation,
   and that block is worth keeping. The consent screen had defaulted to
   Internal, which refuses a gmail.com sign-in (the account is not an org
-  member); External + Testing with the user as the only test user fixed it.
+  member); External + Testing with the owner as the only test user fixed it.
 - 2026-11-30: a guessed domain needs proof, not just a 200. Name alone is
   refused: dentalcentral.com can be another state's Dental Central. Phone, or
   name plus street/town/state, is required.
