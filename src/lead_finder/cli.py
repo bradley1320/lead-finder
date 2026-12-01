@@ -2,6 +2,7 @@
 
 lead-finder find --what dentist --near "Fort Smith, AR" --radius 25mi
 lead-finder find --what auto-repair --in "Crawford County, AR" --check-websites
+lead-finder find --what plumber --near "Tulsa, OK" --ghl
 lead-finder categories
 """
 
@@ -53,6 +54,11 @@ def build_parser() -> argparse.ArgumentParser:
     find.add_argument("--min-score", type=int, default=0, help="drop leads scoring below this")
     find.add_argument("--csv", type=Path, help="output file (default out/<what>-<place>.csv)")
     find.add_argument("--sheet", help="Google Sheet ID to write to (needs the sheets extra)")
+    find.add_argument(
+        "--ghl",
+        action="store_true",
+        help="also write a GoHighLevel contact import file beside the CSV (<name>-ghl.csv)",
+    )
     find.add_argument("--data-dir", type=Path, default=Path("out"), help="cache and ledger dir")
 
     sub.add_parser("categories", help="list the category presets")
@@ -148,6 +154,12 @@ def run_find(
         "street address {street:.0%}".format(**completeness(leads))
     )
     print(f"  wrote {csv_path}")
+    if args.ghl:
+        from lead_finder.ghl import write_ghl
+
+        ghl_path, left_out = write_ghl(leads, csv_path.with_name(f"{csv_path.stem}-ghl.csv"))
+        note = f"; {left_out} left out with no phone or email" if left_out else ""
+        print(f"  wrote {ghl_path} ({len(leads) - left_out} contacts for GoHighLevel{note})")
 
     if args.sheet:
         from lead_finder.sheets import tab_name, write_sheet

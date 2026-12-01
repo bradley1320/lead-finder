@@ -19,7 +19,7 @@ with no site found, which is a prospect list for selling websites.
 
 **State:** search, boundary search, merge, score, website check, CSV and the
 new-lead ledger and the Google Sheets writer work end to end against the live
-services, and are tested (68 tests, no network). See [STATE.md](STATE.md).
+services, and are tested (71 tests, no network). See [STATE.md](STATE.md).
 
 ## What a run looks like
 
@@ -44,7 +44,7 @@ actually use before anyone pays for it.
 | Websites | `websites.py` | For a lead with no site, guesses the domain from the name and accepts it only if the page shows the same phone, or the same name with its street, town or state. Reads the homepage (and a contact page) for a missing phone or email. An email is taken only on the business's own domain (or one sharing its first letters with the site or the name), or at a free provider like Gmail: another company's address on the page is usually the web designer's. robots.txt honoured, at most 3 requests per site |
 | Score | `leads.py` | phone 40, website 25, email 15, street 10, hours 5, +5 if not a chain; 100 max |
 | Remember | `ledger.py` | SQLite of every id ever seen, so a rerun marks only genuinely new leads |
-| Write | `csv_out.py`, `sheets.py` | Same columns to both; CSV carries a BOM so Excel reads accents correctly |
+| Write | `csv_out.py`, `sheets.py`, `ghl.py` | Same columns to the CSV and the sheet; CSV carries a BOM so Excel reads accents correctly. `--ghl` adds a HighLevel import file |
 
 Chains are flagged in a `chain` column; `--no-chains` drops them. A chain is
 a record with OpenStreetMap's `brand` tag, or a name that the
@@ -81,6 +81,29 @@ is worth keeping.
 
 Each run replaces the tab named `<what> - <place>`, so the sheet mirrors the
 latest run.
+
+## GoHighLevel
+
+`--ghl` also writes `<name>-ghl.csv` beside the main CSV, shaped for
+HighLevel's contact import (Contacts, then Import): `Company Name`, `Phone` as
+`+14795550100`, `Email`, `Website`, `Address`, `City`, `State`, `Postal Code`,
+`Source`, `Tags` and `Lead Score`. The tags are `lead-finder`, the kind of
+business, and `chain` or `no website found` where they apply, so dropping
+franchises or pulling a website-sales list is one tag filter in HighLevel.
+
+- HighLevel refuses a contact with no name, email or phone, and OpenStreetMap
+  has no owner names, so a lead with neither phone nor email is left out. The
+  run says how many. Pair it with `--check-websites`: for dentists within
+  15mi of Springdale, AR it raised the importable contacts from 23 of 79 to
+  62 of 79.
+- `Lead Score` fills only if a Number custom field of that name exists before
+  the import. Otherwise leave that column unmapped.
+- HighLevel matches a row to an existing contact by email, then phone, so a
+  weekly rerun updates last week's contacts instead of doubling them. Two
+  offices that share one phone become one contact for the same reason.
+
+The file follows HighLevel's published import rules; it has not yet been
+imported into a live HighLevel account.
 
 ## Limits, stated plainly
 

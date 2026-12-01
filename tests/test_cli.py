@@ -97,3 +97,16 @@ def test_no_chains_drops_the_franchise(fake_osm, tmp_path, capsys):
     with (tmp_path / "dentist-van-buren-ar.csv").open(encoding="utf-8-sig", newline="") as fh:
         names = [r["name"] for r in csv.DictReader(fh)]
     assert "Aspen Dental" not in names
+
+
+def test_ghl_writes_an_import_file_beside_the_csv(fake_osm, tmp_path, capsys):
+    _run(fake_osm, tmp_path, "--ghl")
+    assert "3 contacts for GoHighLevel" in capsys.readouterr().out
+    rows = _rows(tmp_path / "dentist-van-buren-ar-ghl.csv")
+    assert [r["Company Name"] for r in rows] == [
+        "Oakwood Family Dentistry",
+        "Aspen Dental",
+        "Van Buren Smiles",
+    ]
+    assert [r["Phone"] for r in rows] == ["+14795550127", "+14795550199", "+14795550140"]
+    assert rows[1]["Tags"] == "lead-finder,dentist,chain"
