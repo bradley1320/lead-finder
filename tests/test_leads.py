@@ -3,8 +3,10 @@ from lead_finder.leads import (
     completeness,
     dedupe,
     from_element,
+    name_key,
     normalize_phone,
     normalize_website,
+    phone_key,
     score,
 )
 
@@ -22,7 +24,32 @@ def test_us_phone_formats_normalize_to_one_shape():
 
 
 def test_unrecognised_phone_is_kept_not_dropped():
-    assert normalize_phone("479-555-0100 ext 4") == "479-555-0100 ext 4"
+    assert normalize_phone("555-0100") == "555-0100"
+    assert normalize_phone("+44 20 7946 0958") == "+44 20 7946 0958"
+
+
+def test_an_extension_is_not_read_as_part_of_the_number():
+    # Its digits once made the key 7955501004, so the twin listing never merged.
+    assert normalize_phone("479-555-0100 ext 4") == "+1 479-555-0100 ext. 4"
+    assert phone_key("479-555-0100 ext 4") == phone_key("+1 479-555-0100") == "4795550100"
+    a = Lead("osm:node/1", "Desk", "dentist", phone="479-555-0100 x12", lat=35.0, lon=-94.0)
+    b = Lead("osm:node/2", "Office", "dentist", phone="(479) 555-0100", lat=35.3, lon=-94.0)
+    assert len(dedupe([a, b])) == 1
+
+
+def test_accents_do_not_split_a_name():
+    assert name_key("El Jalapeño Café") == name_key("El Jalapeno Cafe") == "el jalapeno cafe"
+    assert name_key("Polk’s Shop") == name_key("Polk's Shop")  # a curly apostrophe is a gap
+
+
+def test_state_is_written_as_its_code():
+    el = {"type": "node", "id": 1, "lat": 35.4, "lon": -94.3, "tags": {"name": "X"}}
+    el["tags"]["addr:state"] = "Arkansas"
+    assert from_element(el, "dentist", *ORIGIN).state == "AR"
+
+
+def test_a_lead_not_on_the_map_has_no_map_link():
+    assert Lead("ar-license:MP1001", "Moss Plumbing", "plumber").osm_url == ""
 
 
 def test_website_gets_a_scheme_and_loses_the_trailing_slash():

@@ -93,6 +93,35 @@ def test_url_encoded_tel_link_is_decoded_before_normalising():
     assert page.phones == ["+1 479-555-0157"]
 
 
+def test_a_tel_link_that_is_not_a_whole_number_is_ignored():
+    # Both seen on Tulsa dentists' sites: "+1" went into the list as a phone.
+    page = parse_page(
+        "https://x.com",
+        '<a href="tel:+1">Call</a> <a href="tel:1span data-sheets-root=1918-555-0158/span">x</a>'
+        ' or (479) 555-0100 <a href="tel:479-555-0101 ext 4">desk</a>',
+    )
+    assert page.phones == ["+1 479-555-0101 ext. 4", "+1 479-555-0100"]
+
+
+def test_a_two_letter_state_counts_only_in_an_address():
+    # OK, IN, OR, ME and HI are ordinary words; "OK" was on a cookie banner.
+    banner = parse_page("https://tulsasmiles.com", "Tulsa Smiles. Cookies? OK")
+    assert not belongs_to(_lead("Tulsa Smiles"), banner, state_hint="Oklahoma")
+    address = parse_page("https://tulsasmiles.com", "Tulsa Smiles, 1 Main St, Jenks, OK 74037")
+    assert belongs_to(_lead("Tulsa Smiles"), address, state_hint="Oklahoma")
+
+
+def test_a_lead_across_the_state_line_is_checked_against_its_own_state():
+    # A search around Fort Smith, AR reaches Oklahoma.
+    page = parse_page("https://pocoladental.com", "Pocola Dental, Pocola, OK 74902")
+    lead = _lead("Pocola Dental", state="OK")
+    assert belongs_to(lead, page, state_hint="Arkansas")
+
+
+def test_an_accented_name_guesses_the_plain_domain():
+    assert candidate_domains("El Jalapeño") == ["eljalapeno.com"]
+
+
 def test_same_phone_proves_the_site():
     page = parse_page("https://x.com", "Questions? Call 479.555.0127")
     assert belongs_to(_lead("Anything", phone="+1 479-555-0127"), page)
@@ -161,3 +190,27 @@ def test_a_dead_site_is_asked_once(fake_osm):
     assert [c for c in fake_osm.calls if c.startswith("quintenmotors.com")] == [
         "quintenmotors.com/robots.txt"
     ]
+
+
+def test_the_town_in_the_name_is_not_proof_of_the_town():
+    # The namesake in Springdale, Ohio names "Springdale" only in its name,
+    # once in the logo's alt text and once in the heading.
+    ohio = parse_page(
+        "https://springdalefamilydentistry.com",
+        "<img alt='Springdale Family Dentistry'><h1>Springdale Family Dentistry</h1>"
+        "11711 Princeton Pike, Cincinnati, OH 45246",
+    )
+    lead = _lead("Springdale Family Dentistry", city="Springdale")
+    assert not belongs_to(lead, ohio, state_hint="Arkansas")
+    home = parse_page(
+        "https://springdalefamilydentistry.com",
+        "Springdale Family Dentistry, 100 Main St, Springdale, AR 72764",
+    )
+    assert belongs_to(lead, home, state_hint="Arkansas")
+
+
+def test_a_website_tag_with_an_invisible_character_is_skipped_not_fatal(fake_osm):
+    # Pasted from a social profile with a left-to-right mark (U+200E) on the end.
+    lead = _lead("Joe's Pizza", website="https://www.joespizzavb.com\u200e")
+    summary = enrich([lead], fake_osm)
+    assert (summary.listed, lead.phone, lead.email) == (1, "", "")

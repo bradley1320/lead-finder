@@ -29,7 +29,18 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from lead_finder.leads import SUFFIXES, Lead, name_key, normalize_phone, phone_key
+from lead_finder.leads import (
+    SUFFIXES,
+    US_STATES,
+    Lead,
+    fold,
+    name_key,
+    normalize_phone,
+    phone_key,
+    split_extension,
+    state_code,
+    us_digits,
+)
 from lead_finder.net import USER_AGENT
 
 TIMEOUT = 10.0
@@ -51,21 +62,10 @@ FREE_MAIL = {
     "live.com", "msn.com", "comcast.net", "att.net", "sbcglobal.net", "cox.net", "bellsouth.net",
 }  # fmt: skip
 SIBLING_PREFIX = 5
-
-
-US_STATES = {
-    "Alabama": "AL", "Alaska": "AK", "Arizona": "AZ", "Arkansas": "AR", "California": "CA",
-    "Colorado": "CO", "Connecticut": "CT", "Delaware": "DE", "Florida": "FL", "Georgia": "GA",
-    "Hawaii": "HI", "Idaho": "ID", "Illinois": "IL", "Indiana": "IN", "Iowa": "IA",
-    "Kansas": "KS", "Kentucky": "KY", "Louisiana": "LA", "Maine": "ME", "Maryland": "MD",
-    "Massachusetts": "MA", "Michigan": "MI", "Minnesota": "MN", "Mississippi": "MS",
-    "Missouri": "MO", "Montana": "MT", "Nebraska": "NE", "Nevada": "NV", "New Hampshire": "NH",
-    "New Jersey": "NJ", "New Mexico": "NM", "New York": "NY", "North Carolina": "NC",
-    "North Dakota": "ND", "Ohio": "OH", "Oklahoma": "OK", "Oregon": "OR", "Pennsylvania": "PA",
-    "Rhode Island": "RI", "South Carolina": "SC", "South Dakota": "SD", "Tennessee": "TN",
-    "Texas": "TX", "Utah": "UT", "Vermont": "VT", "Virginia": "VA", "Washington": "WA",
-    "West Virginia": "WV", "Wisconsin": "WI", "Wyoming": "WY", "District of Columbia": "DC",
-}  # fmt: skip
+# A site that cannot be reached, and a URL that cannot be requested at all:
+# OSM's website tag is typed by hand, and an invisible character pasted with
+# it (U+200E) made httpx raise InvalidURL, which is not an HTTPError.
+_UNREACHABLE = (httpx.HTTPError, httpx.InvalidURL)
 
 
 @dataclass
@@ -91,7 +91,7 @@ def candidate_domains(name: str) -> list[str]:
     out: list[str] = []
     for keep_and in (False, True):
         drop = SUFFIXES - ({"and"} if keep_and else set())
-        text = name.lower().replace("&", " and ").replace("'", "")
+        text = fold(name).lower().replace("&", " and ").replace("'", "")
         words = [w for w in re.sub(r"[^a-z0-9 ]", " ", text).split() if w not in drop]
         joined = "".join(words)
         domain = f"{joined}.com"
@@ -115,7 +115,7 @@ class SiteReader:
             return None
         try:
             resp = self.client.get(url, timeout=TIMEOUT, follow_redirects=True)
-        except httpx.HTTPError:
+        except _UNREACHABLE:
             self._dead.add(root)
             return None
         if resp.status_code != 200 or "html" not in resp.headers.get("content-type", ""):
@@ -134,7 +134,7 @@ class SiteReader:
     def _load_robots(self, root: str) -> RobotFileParser | bool:
         try:
             resp = self.client.get(root + "/robots.txt", timeout=TIMEOUT, follow_redirects=True)
-        except httpx.HTTPError:
+        except _UNREACHABLE:
             self._dead.add(root)  # DNS or connection failure: the site is not there
             return False
         if resp.status_code in (401, 403):
@@ -151,7 +151,11 @@ def parse_page(url: str, source: str) -> Page:
     # Links are URL-encoded: a live site wrote tel:+1-479-555-0157%20, and the
     # "20" of the encoded space turned a good number into 13 digits.
     hrefs = re.findall(r"href=[\"']tel:([^\"']+)", source, re.I)
+    # Only whole US numbers. Tulsa dentists' sites had a bare tel:+1 link
+    # ("+1" went into the list as a phone) and a link with HTML pasted into
+    # it ("1span data-sheets-root=1918-258-8658/span").
     tel = [normalize_phone(unquote(h).strip()) for h in hrefs]
+    tel = [p for p in tel if us_digits(split_extension(p)[0])]
     seen = [normalize_phone("".join(m)) for m in _PHONE.findall(text)]
     mailto = [unquote(m).strip() for m in re.findall(r"href=[\"']mailto:([^\"'?]+)", source, re.I)]
     emails = [e.lower() for e in mailto + _EMAIL.findall(text) if not _JUNK_EMAIL.search(e)]
@@ -167,10 +171,23 @@ def belongs_to(lead: Lead, page: Page, state_hint: str = "") -> bool:
     name = name_key(lead.name)
     if not name or f" {name} " not in page_words:
         return False
-    # Pages write "Fort Smith, AR 72903" far more often than "Arkansas".
-    states = [state_hint, US_STATES.get(state_hint, "")] if state_hint else []
-    hints = [h for h in (lead.street, lead.city, *states) if h]
-    return any(f" {name_key(h)} " in page_words for h in hints)
+    # The place must show up outside the name: "Springdale Family Dentistry"
+    # names its own town, and so does its namesake in Springdale, Ohio.
+    page_words = re.sub(rf"(?<= ){re.escape(name)}(?= )", "", page_words)
+    if any(f" {name_key(h)} " in page_words for h in (lead.street, lead.city) if h):
+        return True
+    # The lead's own state when it has one: a search around Fort Smith, AR
+    # also finds businesses across the line in Oklahoma.
+    code = state_code(lead.state) or state_code(state_hint)
+    if not code:
+        return False
+    full = next(state for state, c in US_STATES.items() if c == code)
+    if f" {name_key(full)} " in page_words:
+        return True
+    # Pages write "Fort Smith, AR 72903" far more often than "Arkansas", but
+    # the code counts only in that address shape: as a bare word, OK, IN, OR,
+    # ME and HI turn up on nearly every page ("OK" on a cookie banner).
+    return re.search(rf"(?:,\s*{code}|\b{code}\s+\d{{5}})\b", page.text) is not None
 
 
 def contact_link(page: Page) -> str | None:

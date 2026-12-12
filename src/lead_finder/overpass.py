@@ -1,8 +1,9 @@
 """Find tagged businesses around a point with the Overpass API.
 
 Overpass is OpenStreetMap's read-only query service. It is free and shared, so
-it answers 429 (too many requests) or 504 (busy) under load; both are retried
-with a growing wait rather than treated as "no results".
+it answers 429 (too many requests) or 504 (busy) under load, or stops a slow
+query part-way; all of these are retried with a growing wait rather than
+treated as "no results".
 """
 
 from __future__ import annotations
@@ -16,6 +17,10 @@ from lead_finder.categories import Filter
 
 OVERPASS = "https://overpass-api.de/api/interpreter"
 RETRY_STATUS = {429, 502, 503, 504}
+# Longer than the longest [timeout:] a query here asks for (120 s, the towns
+# query), plus time queued for a slot: the client must not give up on an
+# answer the server is still allowed to send.
+READ_TIMEOUT = 180.0
 
 
 # Overpass derives a searchable "area" from every boundary relation; its id is
@@ -76,6 +81,10 @@ def build_places_area_query(relation_id: int) -> str:
     )
 
 
+class OverpassError(Exception):
+    """Overpass stopped a query part-way, so its answer is incomplete."""
+
+
 def fetch(
     query: str,
     client: httpx.Client,
@@ -83,10 +92,20 @@ def fetch(
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[dict]:
     for attempt in range(1, attempts + 1):
-        resp = client.post(OVERPASS, data={"data": query})
-        if resp.status_code in RETRY_STATUS and attempt < attempts:
+        last = attempt == attempts
+        resp = client.post(OVERPASS, data={"data": query}, timeout=READ_TIMEOUT)
+        if resp.status_code in RETRY_STATUS and not last:
             sleep(10.0 * attempt)
             continue
         resp.raise_for_status()
-        return resp.json().get("elements", [])
+        body = resp.json()
+        # A query that runs out of time or memory still answers 200, with
+        # whatever it had found so far and a remark saying why it stopped.
+        remark = body.get("remark", "")
+        if "runtime error" in remark:
+            if not last:
+                sleep(10.0 * attempt)
+                continue
+            raise OverpassError(f"Overpass stopped before finishing ({remark.strip()})")
+        return body.get("elements", [])
     raise AssertionError("unreachable")  # the last attempt always returns or raises

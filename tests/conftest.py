@@ -100,6 +100,8 @@ def fake_osm(overpass_elements):
         calls.append(host + request.url.path)
         if host == "nominatim.openstreetmap.org":
             q = request.url.params.get("q", "").lower()
+            if "nowhere" in q:
+                return httpx.Response(200, json=[])
             return httpx.Response(200, json=CRAWFORD_HIT if "crawford" in q else NOMINATIM_HIT)
         if host == "overpass-api.de":
             query = httpx.QueryParams(request.content.decode()).get("data", "")

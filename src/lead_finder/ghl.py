@@ -21,39 +21,48 @@ so a weekly rerun updates last week's contacts instead of doubling them.
 from __future__ import annotations
 
 import csv
-import re
 from collections.abc import Callable
 from pathlib import Path
 
-from lead_finder.leads import Lead
+from lead_finder.leads import Lead, split_extension, us_digits
 
-SOURCE = "lead-finder (OpenStreetMap)"
+
+def source(lead: Lead) -> str:
+    """Where the lead came from, for HighLevel's Source field."""
+    ids = [lead.lead_id, *lead.merged_ids]
+    found = []
+    if any(i.startswith("osm:") for i in ids):
+        found.append("OpenStreetMap")
+    if any(i.startswith("ar-license:") for i in ids):
+        found.append("Arkansas licence records")
+    return f"lead-finder ({' + '.join(found)})"
 
 
 def e164(phone: str) -> str:
-    """`+1 479-555-0100` -> `+14795550100`. Anything that is not a US number
-    is kept as written (a +44 number must not become +1 plus its last ten
+    """`+1 479-555-0100` -> `+14795550100`; an extension is dropped, since
+    the field holds a number to dial. Anything that is not a US number is
+    kept as written (a +44 number must not become +1 plus its last ten
     digits); HighLevel blanks a phone it cannot parse, which loses less than
     dropping it here would."""
-    digits = re.sub(r"\D", "", phone)
-    if len(digits) == 11 and digits.startswith("1"):
-        digits = digits[1:]
-    return f"+1{digits}" if len(digits) == 10 else phone
+    digits = us_digits(split_extension(phone)[0])
+    return f"+1{digits}" if digits else phone
 
 
 _NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv"}
+_NUMERALS = {"ii", "iii", "iv"}
 
 
 def split_name(full: str) -> tuple[str, str]:
-    """'Tom Lee Hart' -> ('Tom', 'Hart'); 'John Smith Jr' ->
-    ('John', 'Smith Jr'). A middle name is dropped: "Hi Tom Lee" reads
-    worse in a text than "Hi Tom"."""
-    words = full.split()
+    """'Tom Lee Hart' -> ('Tom', 'Hart'); 'James Martin, Iii' ->
+    ('James', 'Martin III'), as the state's table writes a suffix. A middle
+    name is dropped: "Hi Tom Lee" reads worse in a text than "Hi Tom"."""
+    words = full.replace(",", " ").split()
     if len(words) < 2:
-        return full, ""
+        return full.strip(), ""
     last = words[-1]
-    if last.lower().rstrip(".") in _NAME_SUFFIXES and len(words) > 2:
-        last = f"{words[-2]} {last}"
+    suffix = last.lower().rstrip(".")
+    if suffix in _NAME_SUFFIXES and len(words) > 2:
+        last = f"{words[-2]} {last.upper() if suffix in _NUMERALS else last}"
     return words[0], last
 
 
@@ -80,7 +89,7 @@ _TABLE: list[tuple[str, Callable[[Lead], object]]] = [
     ("City", lambda lead: lead.city),
     ("State", lambda lead: lead.state),
     ("Postal Code", lambda lead: lead.postcode),
-    ("Source", lambda _: SOURCE),
+    ("Source", source),
     ("Tags", tags),
     ("Lead Score", lambda lead: lead.score),
 ]

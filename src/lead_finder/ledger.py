@@ -13,6 +13,7 @@ the searches that had already finished.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 
@@ -27,8 +28,16 @@ CREATE TABLE IF NOT EXISTS seen (
 """
 
 
-def mark_seen(leads: list[Lead], db_path: Path, today: str) -> int:
-    """Sets first_seen / is_new on each lead; returns how many are new."""
+def mark_seen(
+    leads: list[Lead], db_path: Path, today: str, then: Callable[[], None] | None = None
+) -> int:
+    """Sets first_seen / is_new on each lead; returns how many are new.
+
+    `then` runs before the ledger is saved, and if it raises nothing is
+    saved. Pass the step that writes the files: a CSV still open in Excel
+    cannot be overwritten, and if the leads were recorded as seen anyway,
+    the rerun would find nothing new and the new marks would be lost.
+    """
     db_path.parent.mkdir(parents=True, exist_ok=True)
     new = 0
     with closing(sqlite3.connect(db_path)) as con, con:
@@ -47,4 +56,6 @@ def mark_seen(leads: list[Lead], db_path: Path, today: str) -> int:
                 "ON CONFLICT(lead_id) DO UPDATE SET last_seen = excluded.last_seen",
                 [(i, lead.first_seen, today) for i in ids],
             )
+        if then is not None:
+            then()  # inside the transaction: an exception here rolls it back
     return new

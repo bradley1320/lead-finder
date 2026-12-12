@@ -11,11 +11,16 @@ The list is a TOML file (see searches.example.toml)::
 
 Each key is a `find` option without its leading dashes, spelled as on the
 command line (`check-websites`, `no-chains`); `true` turns a flag on. Every
-search is checked before any runs, so a typo fails in a second instead of
-after an hour of searching. Once running, a failed search (Overpass busy, a
-site changed, an expired Google sign-in) is reported and the others still
-run, and the exit code says whether any failed, so the scheduler's history
-shows it.
+search is checked before any runs (its options, category and radius), so a
+typo fails in a second instead of after an hour of searching. Once running,
+a failed search (Overpass busy, a site changed, an expired Google sign-in) is
+reported and the others still run, and the exit code says whether any
+failed, so the scheduler's history shows it.
+
+A scheduled run (one with `--log`) never opens a browser. If Google cannot
+be signed in to, the searches that write a sheet still write their CSV files
+and are reported as failed, with what to do: run it by hand, without
+`--log`, which opens the browser to sign in again.
 """
 
 from __future__ import annotations
@@ -29,15 +34,13 @@ from pathlib import Path
 
 import httpx
 
-GOOGLE_SIGN_IN_EXPIRED = (
-    "Google sign-in expired. Run one search with --sheet by hand to sign in again. "
-    "An OAuth app left in Testing has its sign-ins expire after 7 days; set it to "
-    "In production in Google Cloud (Google Auth Platform, Audience) to stop that."
-)
+from lead_finder.sheets import SheetError, connect
 
 
 def load(path: Path, parser: argparse.ArgumentParser) -> list[argparse.Namespace]:
-    """Every search in the file, parsed exactly as `find` would parse it."""
+    """Every search in the file, parsed and checked exactly as `find` would."""
+    from lead_finder.cli import check
+
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     searches = data.get("search", [])
     if not searches:
@@ -46,9 +49,14 @@ def load(path: Path, parser: argparse.ArgumentParser) -> list[argparse.Namespace
     for n, search in enumerate(searches, 1):
         argv = ["find", *to_argv(search)]
         try:
-            parsed.append(parser.parse_args(argv))
+            args = parser.parse_args(argv)
         except SystemExit:  # argparse has already printed what was wrong
-            raise ValueError(f"{path}: search {n} has an option `find` does not take") from None
+            raise ValueError(f"{path}: search {n} is not a valid search (see above)") from None
+        try:
+            check(args)
+        except ValueError as exc:
+            raise ValueError(f"{path}: search {n}: {exc}") from None
+        parsed.append(args)
     return parsed
 
 
@@ -69,31 +77,45 @@ def run_weekly(
     client: httpx.Client,
     today: str | None = None,
     sheets_client=None,
+    interactive: bool = False,
 ) -> int:
+    """`interactive`: someone is at the PC, so an expired Google sign-in may
+    open the browser. Never for a scheduled run."""
     from lead_finder.cli import run_find
 
     today = today or dt.date.today().isoformat()
     print(f"weekly run {today}: {len(searches)} searches")
+    no_sheets = ""
     if sheets_client is None and any(s.sheet for s in searches):
-        from lead_finder.sheets import connect
-
-        # Once, before any search: a missing credential fails now, not per search.
-        sheets_client = connect(
-            oauth_client_file=os.environ.get("GOOGLE_OAUTH_CLIENT_FILE", ""),
-            service_account_file=os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", ""),
-        )
-    failed, new = 0, 0
+        # Once, before any search. A scheduled run never opens a browser:
+        # nobody is at the PC at 7:00 on a Monday to sign in.
+        try:
+            sheets_client = connect(
+                oauth_client_file=os.environ.get("GOOGLE_OAUTH_CLIENT_FILE", ""),
+                service_account_file=os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", ""),
+                interactive=interactive,
+            )
+        except (SheetError, OSError) as exc:
+            no_sheets = f"sheet not written, the CSV was: {exc}"
+    failed, new_ids = 0, set()
     for args in searches:
         where = args.near or args.inside
         stats: dict = {}
-        try:
-            run_find(args, client, today=today, sheets_client=sheets_client, stats=stats)
+        skip_sheet = bool(args.sheet and no_sheets)
+        run_args = argparse.Namespace(**{**vars(args), "sheet": None}) if skip_sheet else args
         # A batch runner's one broad catch: whatever stopped this search, the
         # next one is independent and should still run.
+        try:
+            run_find(run_args, client, today=today, sheets_client=sheets_client, stats=stats)
+            reason = no_sheets if skip_sheet else ""
         except Exception as exc:
+            reason = str(exc) or type(exc).__name__
+        if reason:
             failed += 1
-            reason = GOOGLE_SIGN_IN_EXPIRED if type(exc).__name__ == "RefreshError" else exc
             print(f"  FAILED: {args.what} / {where}: {reason}", file=sys.stderr)
-        new += stats.get("new", 0)
-    print(f"weekly run {today}: {len(searches) - failed} done, {failed} failed, {new} new leads")
+        new_ids |= stats.get("new_ids", set())
+    print(
+        f"weekly run {today}: {len(searches) - failed} done, {failed} failed, "
+        f"{len(new_ids)} new leads"
+    )
     return 1 if failed else 0

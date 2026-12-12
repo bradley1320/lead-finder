@@ -31,6 +31,7 @@ def test_ghl_file_uses_highlevel_headers_e164_phones_and_comma_tags(tmp_path):
 def test_e164_converts_us_numbers_only():
     assert e164("+1 479-555-0100") == "+14795550100"
     assert e164("(479) 555-0100") == "+14795550100"
+    assert e164("+1 479-555-0100 ext. 4") == "+14795550100"  # the field is a number to dial
     assert e164("+44 20 7946 0958") == "+44 20 7946 0958"  # not +1 and its last ten digits
     assert e164("") == ""
 
@@ -41,3 +42,15 @@ def test_owner_names_split_for_a_greeting():
     assert split_name("Tom Lee Hart") == ("Tom", "Hart")
     assert split_name("John Smith Jr") == ("John", "Smith Jr")
     assert split_name("Cher") == ("Cher", "")
+    # As the state's table writes a suffix (7 of its 3,106 masters).
+    assert split_name("James Martin, Iii") == ("James", "Martin III")
+    assert split_name("David W. Hall, Jr.") == ("David", "Hall Jr.")
+
+
+def test_source_names_where_the_lead_came_from():
+    from lead_finder.ghl import source
+
+    licence = Lead("ar-license:MP1001", "Moss Plumbing", "plumber", owner="Jim Moss")
+    assert source(licence) == "lead-finder (Arkansas licence records)"
+    mapped = _lead("Moss Plumbing", merged_ids=["ar-license:MP1001"])
+    assert source(mapped) == "lead-finder (OpenStreetMap + Arkansas licence records)"

@@ -14,6 +14,8 @@ import datetime as dt
 import os
 import re
 import sys
+import traceback
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import httpx
@@ -25,12 +27,14 @@ from lead_finder.leads import completeness, dedupe, from_element, score
 from lead_finder.ledger import mark_seen
 from lead_finder.net import make_client
 from lead_finder.overpass import (
+    OverpassError,
     build_area_query,
     build_places_area_query,
     build_places_query,
     build_query,
     fetch,
 )
+from lead_finder.sheets import SheetError, connect, tab_name, write_sheet
 from lead_finder.table import ATTRIBUTION
 
 PROG = "lead-finder"
@@ -76,6 +80,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     weekly = sub.add_parser("weekly", help="run every search in a TOML file (for a schedule)")
     weekly.add_argument("config", type=Path, help="e.g. searches.toml; see searches.example.toml")
+    weekly.add_argument(
+        "--log",
+        type=Path,
+        help="append everything the run prints to this file, in order. For an unattended "
+        "run: with --log a Google sign-in is never asked for in a browser",
+    )
+    weekly.add_argument(
+        "--date",
+        type=iso_date,
+        help="redo the run of this date (YYYY-MM-DD, from the log's last line), so the "
+        "leads it found stay marked new when it is rerun on a later day",
+    )
 
     sub.add_parser("categories", help="list the category presets")
     return parser
@@ -93,8 +109,31 @@ def parse_radius(text: str) -> int:
     return metres
 
 
+def iso_date(text: str) -> str:
+    """'2026-12-07' as given; anything that is not a date is refused."""
+    try:
+        return dt.date.fromisoformat(text.strip()).isoformat()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a date like 2026-12-07") from None
+
+
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def check(args: argparse.Namespace) -> None:
+    """Every mistake in a search's options that can be caught before it
+    starts. A weekly run checks all its searches with this before any runs."""
+    resolve(args.what)
+    if args.near:
+        parse_radius(args.radius)
+    if args.licenses and args.what.strip().lower() != "plumber":
+        raise ValueError("--licenses covers plumbers only: use it with --what plumber")
+    if args.no_website and not args.check_websites:
+        raise ValueError(
+            "--no-website needs --check-websites: without the check it would keep every "
+            "business OpenStreetMap lists no site for, including ones that have a site"
+        )
 
 
 def run_find(
@@ -106,14 +145,11 @@ def run_find(
 ) -> int:
     """`stats`, when given, is filled with the run's counts for a caller
     running several searches (weekly.py)."""
+    check(args)
     filters = resolve(args.what)
-    if args.licenses and args.what.strip().lower() != "plumber":
-        raise ValueError("--licenses covers plumbers only: use it with --what plumber")
     today = today or dt.date.today().isoformat()
     if args.sheet and sheets_client is None:
         # Sign in before the slow part, so a bad credential fails in seconds, not minutes.
-        from lead_finder.sheets import connect
-
         sheets_client = connect(
             oauth_client_file=os.environ.get("GOOGLE_OAUTH_CLIENT_FILE", ""),
             service_account_file=os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", ""),
@@ -166,15 +202,29 @@ def run_find(
     for lead in leads:
         lead.score = score(lead)
     if args.no_website:
-        leads = [lead for lead in leads if not lead.website]
+        # Checked and not found: a licence holder listed under their own
+        # name was never checked, so is not known to lack a site.
+        leads = [lead for lead in leads if lead.web == "none found"]
     leads = [lead for lead in leads if lead.score >= args.min_score]
     leads.sort(key=lambda lead: (-lead.score, lead.distance_mi, lead.name))
 
-    new = mark_seen(leads, args.data_dir / "ledger.sqlite3", today)
-    if stats is not None:
-        stats.update(leads=len(leads), new=new)
     csv_path = args.csv or args.data_dir / f"{slug(args.what)}-{slug(where)}.csv"
-    write_csv(leads, csv_path)
+    ghl: tuple[Path, int] | None = None
+
+    def write_files() -> None:
+        nonlocal ghl
+        write_csv(leads, csv_path)
+        if args.ghl:
+            from lead_finder.ghl import write_ghl
+
+            ghl = write_ghl(leads, csv_path.with_name(f"{csv_path.stem}-ghl.csv"))
+
+    # The files are written before the ledger is saved: if one is open in
+    # Excel the run fails, and the rerun still marks these leads new.
+    new = mark_seen(leads, args.data_dir / "ledger.sqlite3", today, then=write_files)
+    if stats is not None:
+        # The ids too: two weekly searches that overlap find some of the same leads.
+        stats.update(leads=len(leads), new_ids={lead.lead_id for lead in leads if lead.is_new})
 
     print(f"{place.name}: {args.what} {scope}")
     from_licenses = f"{licensed} master plumbers from Arkansas licences, " if args.licenses else ""
@@ -194,16 +244,12 @@ def run_find(
         "street address {street:.0%}".format(**completeness(leads))
     )
     print(f"  wrote {csv_path}")
-    if args.ghl:
-        from lead_finder.ghl import write_ghl
-
-        ghl_path, left_out = write_ghl(leads, csv_path.with_name(f"{csv_path.stem}-ghl.csv"))
+    if ghl is not None:
+        ghl_path, left_out = ghl
         note = f"; {left_out} left out with no name, phone or email" if left_out else ""
         print(f"  wrote {ghl_path} ({len(leads) - left_out} contacts for GoHighLevel{note})")
 
     if args.sheet:
-        from lead_finder.sheets import tab_name, write_sheet
-
         tab = tab_name(args.what, where)
         write_sheet(leads, args.sheet, tab, sheets_client)
         print(f"  wrote sheet tab {tab!r}")
@@ -223,22 +269,42 @@ def main(argv: list[str] | None = None) -> int:
         for name, filters in sorted(PRESETS.items()):
             print(f"{name:14} {', '.join(f'{k}={v}' for k, v in filters)}")
         return 0
+    if args.command == "weekly" and args.log:
+        # Written by the run itself, not by a shell redirect: PowerShell 5.1
+        # wrote the log as UTF-16, wrapped the first stderr line in an error
+        # record, and put the FAILED lines after the summary meant to be last.
+        args.log.parent.mkdir(parents=True, exist_ok=True)
+        with (
+            args.log.open("a", encoding="utf-8", buffering=1) as log,
+            redirect_stdout(log),
+            redirect_stderr(log),
+        ):
+            try:
+                return _run(args, parser)
+            except Exception:
+                traceback.print_exc()
+                return 1
     if args.command in ("find", "weekly"):
-        try:
-            with make_client() as client:
-                if args.command == "weekly":
-                    from lead_finder.weekly import load, run_weekly
-
-                    return run_weekly(load(args.config, parser), client)
-                return run_find(args, client)
-        except (ValueError, LookupError, OSError) as exc:
-            print(f"{PROG}: {exc}", file=sys.stderr)
-            return 2
-        except httpx.HTTPError as exc:
-            print(f"{PROG}: network error: {exc}", file=sys.stderr)
-            return 1
+        return _run(args, parser)
     parser.print_help()
     return 0
+
+
+def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    try:
+        with make_client() as client:
+            if args.command == "weekly":
+                from lead_finder.weekly import load, run_weekly
+
+                searches = load(args.config, parser)
+                return run_weekly(searches, client, today=args.date, interactive=args.log is None)
+            return run_find(args, client)
+    except (ValueError, LookupError, OSError, SheetError) as exc:
+        print(f"{PROG}: {exc}", file=sys.stderr)
+        return 2
+    except (httpx.HTTPError, OverpassError) as exc:
+        print(f"{PROG}: network error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

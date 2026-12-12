@@ -7,7 +7,7 @@ import pytest
 from lead_finder.cli import build_parser, run_find
 from lead_finder.csv_out import write_csv
 from lead_finder.leads import Lead
-from lead_finder.sheets import connect, tab_name, write_sheet
+from lead_finder.sheets import SheetError, check_saved_sign_in, connect, tab_name, write_sheet
 from lead_finder.table import ATTRIBUTION, COLUMNS
 
 
@@ -91,24 +91,73 @@ def test_sheet_tab_is_replaced_not_appended_on_rerun():
 
 
 def test_connect_without_any_credentials_says_which_variables_to_set():
-    with pytest.raises(ValueError, match="GOOGLE_OAUTH_CLIENT_FILE"):
+    with pytest.raises(SheetError, match="GOOGLE_OAUTH_CLIENT_FILE"):
         connect()
 
 
 def test_missing_sheets_extra_says_how_to_install_it(monkeypatch):
     monkeypatch.setitem(sys.modules, "gspread", None)  # makes `import gspread` fail
-    with pytest.raises(ValueError, match="uv sync --extra sheets"):
+    with pytest.raises(SheetError, match="uv sync --extra sheets"):
         connect(oauth_client_file="client.json")
 
 
-def test_oauth_asks_for_spreadsheets_only(monkeypatch):
+def test_oauth_asks_for_spreadsheets_only(monkeypatch, tmp_path):
     # A stand-in module: CI installs no extras, so the real gspread is absent there.
     seen = {}
-    fake = types.SimpleNamespace(oauth=lambda **kw: seen.update(kw) or "client")
+    fake = types.SimpleNamespace(
+        oauth=lambda **kw: seen.update(kw) or "client",
+        auth=types.SimpleNamespace(DEFAULT_AUTHORIZED_USER_FILENAME=tmp_path / "none.json"),
+    )
     monkeypatch.setitem(sys.modules, "gspread", fake)
     assert connect(oauth_client_file="client.json") == "client"
     assert seen["scopes"] == ["https://www.googleapis.com/auth/spreadsheets"]
     assert seen["credentials_filename"] == "client.json"
+
+
+def _token(tmp_path):
+    token = tmp_path / "authorized_user.json"
+    token.write_text("{}", encoding="utf-8")
+    return token
+
+
+def test_an_expired_sign_in_is_dropped_so_the_browser_asks_again(tmp_path):
+    # gspread reuses a saved sign-in without checking it: the dead one failed
+    # every run, and "run one search by hand to sign in again" did not help.
+    token = _token(tmp_path)
+    check_saved_sign_in(token, interactive=True, works=lambda path: False)
+    assert not token.exists()
+
+
+def test_a_working_sign_in_is_kept(tmp_path):
+    token = _token(tmp_path)
+    check_saved_sign_in(token, interactive=False, works=lambda path: True)
+    assert token.exists()
+
+
+def test_a_scheduled_run_never_waits_on_a_browser(tmp_path):
+    token = _token(tmp_path)
+    with pytest.raises(SheetError, match="sign-in expired"):
+        check_saved_sign_in(token, interactive=False, works=lambda path: False)
+    assert token.exists()  # left for the person who signs in by hand
+    with pytest.raises(SheetError, match="no saved Google sign-in"):
+        check_saved_sign_in(tmp_path / "missing.json", interactive=False)
+
+
+def test_google_errors_become_plain_words_and_others_pass_through():
+    class SpreadsheetNotFound(Exception):  # gspread's, by name: the extra may not be installed
+        pass
+
+    class Raising:
+        def __init__(self, exc):
+            self.exc = exc
+
+        def open_by_key(self, key):
+            raise self.exc
+
+    with pytest.raises(SheetError, match="no Google Sheet with that ID"):
+        write_sheet([_lead()], "bad-id", "tab", Raising(SpreadsheetNotFound()))
+    with pytest.raises(KeyError):
+        write_sheet([_lead()], "id", "tab", Raising(KeyError("ours")))
 
 
 def test_find_writes_the_sheet_through_the_given_client(fake_osm, tmp_path, capsys):

@@ -36,3 +36,20 @@ def test_a_rerun_the_same_day_keeps_the_new_marks(tmp_path):
     rerun = [_lead("osm:node/1"), _lead("osm:node/2")]
     assert mark_seen(rerun, db, "2026-12-07") == 1
     assert [lead.is_new for lead in rerun] == [False, True]
+
+
+def test_nothing_is_recorded_if_the_files_cannot_be_written(tmp_path):
+    # Last week's CSV still open in Excel: the run fails, and the rerun after
+    # closing it must still mark these leads new.
+    db = tmp_path / "ledger.sqlite3"
+
+    def locked():
+        raise PermissionError("[Errno 13] Permission denied: 'dentist-van-buren-ar.csv'")
+
+    try:
+        mark_seen([_lead("osm:node/1")], db, "2026-12-14", then=locked)
+    except PermissionError:
+        pass
+    rerun = [_lead("osm:node/1")]
+    assert mark_seen(rerun, db, "2026-12-15") == 1
+    assert rerun[0].first_seen == "2026-12-15"

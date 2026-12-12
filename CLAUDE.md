@@ -12,8 +12,11 @@ adherence measurably drops.
 - **Nominatim ranks counties above towns.** "Van Buren, AR" returns Van Buren
   County first. `geocode.py` asks for 5 hits and prefers a settlement; a cached
   bad answer lives in `out/geocode-cache.json` until deleted.
-- **Overpass answers 429/504 when busy.** That is not "no results"; `fetch`
+- **Overpass answers 429/504 when busy**, or 200 with a `remark` of "runtime
+  error" when a query runs out of time. Neither is "no results"; `fetch`
   retries. Never loop it hard: it is a shared free service (keep radius <= 50mi).
+- **gspread reuses a saved OAuth token without checking it.** `sheets.connect`
+  checks it first; never call `gspread.oauth` directly.
 - **OSM is thin for trades in small towns.** Zero plumbers around Van Buren is
   the data, not a bug. Check a live count before blaming the query.
 - **Never scrape Google Maps** for leads, even if a job post asks. Its terms

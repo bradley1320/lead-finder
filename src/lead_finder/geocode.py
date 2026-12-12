@@ -52,7 +52,7 @@ def geocode(query: str, client: httpx.Client, cache_path: Path, boundary: bool =
     if boundary:
         hits = [h for h in hits if h.get("osm_type") == "relation"]
     if not hits:
-        kind = "a mapped boundary" if boundary else "a place"
+        kind = "mapped boundary" if boundary else "place"
         raise LookupError(f"no {kind} found for {query!r}")
     hit = _pick(hits, wants_county="county" in query.lower())
 

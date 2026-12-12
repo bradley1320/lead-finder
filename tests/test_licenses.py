@@ -1,12 +1,11 @@
 import httpx
 import pytest
 
-from lead_finder.leads import Lead, dedupe
+from lead_finder.leads import Lead, dedupe, state_code
 from lead_finder.licenses import (
     company,
     fetch_masters,
     parse_rows,
-    state_code,
     to_leads,
     town_key,
 )
@@ -134,6 +133,8 @@ def test_a_licensee_matches_a_town_of_their_own_state_only():
     ]
     leads = to_leads(parse_rows(licensee_table(rows)), places, "plumber", *ORIGIN, "2026-12-01")
     assert [lead.owner for lead in leads] == ["Mo Border", "Al Home"]
+    # The table mixes codes and names; the list writes codes.
+    assert [lead.state for lead in leads] == ["OK", "AR"]
 
 
 def test_state_names_and_codes_meet():
@@ -164,3 +165,28 @@ def test_a_hamlet_does_not_take_the_mail_of_a_larger_namesake():
     ]  # fmt: skip
     leads = to_leads(parse_rows(licensee_table(rows)), places, "plumber", *ORIGIN, "2026-12-01")
     assert [lead.owner for lead in leads] == ["Ru Dee"]
+
+
+def test_a_mapped_business_keeps_its_map_record_when_a_licence_merges_in():
+    # The licence record has more fields (owner, licence, city, ZIP) but sits
+    # at its town's centre with no map link.
+    moss = next(lead for lead in _leads() if lead.owner == "Jim Moss")
+    mapped = Lead("osm:node/555", "Moss Plumbing", "plumber", phone="479-555-0101",
+                  street="9 Oak St", lat=35.45, lon=-94.33, distance_mi=1.4)  # fmt: skip
+    [merged] = dedupe([moss, mapped])
+    assert merged.osm_url == "https://www.openstreetmap.org/node/555"
+    assert (merged.lat, merged.lon, merged.distance_mi) == (35.45, -94.33, 1.4)
+    assert (merged.owner, merged.license) == ("Jim Moss", "MP1001, expires 12/31/2026")
+    assert merged.merged_ids == ["ar-license:MP1001"]
+
+
+def test_a_table_that_changed_shape_is_reported_not_read_as_no_licensees():
+    # A column added: every row has 11 cells and none parse.
+    rows = [(*ROWS[0], "new column")]
+
+    def handler(request):
+        return httpx.Response(200, json={"Success": True, "Html": licensee_table(rows)})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(LookupError, match="may have changed"):
+            fetch_masters(client)

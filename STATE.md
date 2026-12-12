@@ -46,6 +46,33 @@ believes it.*
   "New" now means first seen today, so a same-day rerun keeps the marks.
   Live: a two-search weekly run (Alma dentists, Crawford County plumbers)
   completed, 59 new. The scheduled task itself is not registered yet. 91 tests.
+- Review (2026-12-12), checked against the saved runs and the live licence
+  table (3,106 masters): an Overpass timeout (200 with a "runtime error"
+  remark) was read as the answer, and the client gave up at 90 s on a query
+  allowed 120 s; a bare `tel:+1` link became a Tulsa clinic's phone; the
+  two-letter state check matched "OK" and "IN" as words, and ignored the
+  lead's own state across a border; accents split names ("jalape o");
+  phone extensions broke the phone key; licence leads got a broken map
+  link, an "OpenStreetMap" source in HighLevel, "Arkansas" beside "AR", and
+  "Martin, Iii" as a last name; an expired Google sign-in could not be
+  renewed the documented way (gspread reuses the dead token) and crashed
+  `find` with a traceback; a weekly run with no Google setting stopped
+  before its first search, double-counted leads two searches share, missed
+  bad categories and radii in its up-front check, and its PowerShell log
+  was UTF-16 with the failures after the summary. `--no-website` now
+  needs `--check-websites`. A second, independent pass found: a name that
+  contains its town proved the town by itself (a Springdale, OH namesake
+  passed for Springdale, AR); an invisible character in a website tag
+  crashed the run (httpx.InvalidURL); the ledger was saved before the CSV,
+  so a file open in Excel lost the new marks; a licence record beat the
+  mapped business in a merge (no map link, town-centre distance); a weekly
+  run by hand could not sign in again; a changed licence table read as
+  zero plumbers; `--no-website` kept unchecked licence leads; a rerun by
+  hand on a later day blanked the new marks (now `weekly --date`). All fixed,
+  126 tests. Live re-check: the 16 sites the Dec 1 Tulsa run verified still
+  verify; a Van Buren plumber run gives 123 leads, all states as codes.
+  Left as what-ifs, not fixed: generic names in the brand index ("China
+  Wok") flagging independents as chains; a comma-joined mailto.
 
 ## What's next
 The tool was modelled on a real job post asking for a reusable lead system

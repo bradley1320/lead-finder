@@ -16,20 +16,32 @@ off, it ran at the next start). For each search in `searches.toml` it wrote:
 
 ## 1. Check the run (1 minute)
 
-Open `out\weekly.log` and read the last line: `N done, M failed, K new leads`.
+Open `out\weekly.log` and read the last line:
+`weekly run <date>: N done, M failed, K new leads`. If the date is not this
+week's, the run did not happen: run it by hand (below). If anything failed,
+the `FAILED` lines just above the last line say what.
 
 | The log says | Do this |
 |---|---|
 | `0 failed` | Go on to step 2. |
-| `FAILED ... 502` or `504` | OpenStreetMap's free search was busy. Run it again later (below). Leads found earlier today keep their `new` marks. |
-| `FAILED ... Google sign-in expired` | Run one search with a sheet by hand and sign in when the browser opens. The message says how to stop it expiring. |
+| `FAILED ... 502`, `504` or `Overpass stopped before finishing` | OpenStreetMap's free search was busy. Run it again later (below). |
+| `FAILED ... sheet not written, the CSV was: Google sign-in expired` or `no saved Google sign-in` | The CSV files are fine. Run it by hand (below) and sign in when the browser opens. The message says how to stop it expiring. |
+| `FAILED ... Permission denied` | A CSV was open in Excel, so it could not be replaced. Close Excel and run it by hand (below). |
 | `FAILED ... the site may have changed` | The state's licence site moved. Every other search still ran. Tell whoever maintains the tool. |
 
-To run it by hand, in PowerShell from the `lead-finder` folder:
+To run it by hand, in PowerShell from the `lead-finder` folder. Put the date
+from the log's last line after `--date`: a lead counts as new on the day it
+was first found, so a rerun on Wednesday without it would blank the `new`
+marks Monday's run wrote. The first line is needed only if a search writes a
+Google Sheet; it names the Google client file the schedule uses.
 
 ```powershell
-uv run lead-finder weekly searches.toml
+$env:GOOGLE_OAUTH_CLIENT_FILE = "$env:USERPROFILE\.secrets\lead-finder-oauth-client.json"
+uv run --extra sheets lead-finder weekly searches.toml --date 2026-12-14
 ```
+
+Run by hand, it opens the browser if Google needs you to sign in again; the
+scheduled run never does.
 
 ## 2. Work the new leads
 

@@ -23,11 +23,26 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from dataclasses import dataclass, field, fields
 from difflib import SequenceMatcher
 from functools import cache
 
 from lead_finder import chains
+
+US_STATES = {
+    "Alabama": "AL", "Alaska": "AK", "Arizona": "AZ", "Arkansas": "AR", "California": "CA",
+    "Colorado": "CO", "Connecticut": "CT", "Delaware": "DE", "Florida": "FL", "Georgia": "GA",
+    "Hawaii": "HI", "Idaho": "ID", "Illinois": "IL", "Indiana": "IN", "Iowa": "IA",
+    "Kansas": "KS", "Kentucky": "KY", "Louisiana": "LA", "Maine": "ME", "Maryland": "MD",
+    "Massachusetts": "MA", "Michigan": "MI", "Minnesota": "MN", "Mississippi": "MS",
+    "Missouri": "MO", "Montana": "MT", "Nebraska": "NE", "Nevada": "NV", "New Hampshire": "NH",
+    "New Jersey": "NJ", "New Mexico": "NM", "New York": "NY", "North Carolina": "NC",
+    "North Dakota": "ND", "Ohio": "OH", "Oklahoma": "OK", "Oregon": "OR", "Pennsylvania": "PA",
+    "Rhode Island": "RI", "South Carolina": "SC", "South Dakota": "SD", "Tennessee": "TN",
+    "Texas": "TX", "Utah": "UT", "Vermont": "VT", "Virginia": "VA", "Washington": "WA",
+    "West Virginia": "WV", "Wisconsin": "WI", "Wyoming": "WY", "District of Columbia": "DC",
+}  # fmt: skip
 
 WEIGHTS = {"phone": 40, "website": 25, "email": 15, "street": 10, "hours": 5}
 INDEPENDENT_BONUS = 5
@@ -68,6 +83,9 @@ class Lead:
 
     @property
     def osm_url(self) -> str:
+        """Blank for a lead that is not on the map (a licence record)."""
+        if not self.lead_id.startswith("osm:"):
+            return ""
         kind, _, number = self.lead_id.removeprefix("osm:").partition("/")
         return f"https://www.openstreetmap.org/{kind}/{number}"
 
@@ -95,7 +113,7 @@ def from_element(el: dict, category: str, origin_lat: float, origin_lon: float) 
         email=first("email", "contact:email").lower(),
         street=" ".join(p for p in (first("addr:housenumber"), first("addr:street")) if p),
         city=first("addr:city"),
-        state=first("addr:state"),
+        state=state_code(first("addr:state")) or first("addr:state"),
         postcode=first("addr:postcode"),
         hours=first("opening_hours"),
         lat=float(lat),
@@ -107,15 +125,43 @@ def from_element(el: dict, category: str, origin_lat: float, origin_lon: float) 
 
 
 def normalize_phone(raw: str) -> str:
-    """US numbers to `+1 479-555-0100`. Anything else is kept as written:
-    a strange format is still a usable number, a dropped one is not."""
+    """US numbers to `+1 479-555-0100` (an extension kept as ` ext. 4`).
+    Anything else is kept as written: a strange format is still a usable
+    number, a dropped one is not."""
     first = re.split(r"[;,]", raw)[0].strip()
-    digits = re.sub(r"\D", "", first)
+    number, ext = split_extension(first)
+    digits = us_digits(number)
+    if not digits:
+        return first
+    formatted = f"+1 {digits[:3]}-{digits[3:6]}-{digits[6:]}"
+    return f"{formatted} ext. {ext}" if ext else formatted
+
+
+_EXTENSION = re.compile(r"\s*(?:ext\.?|extension|x)\s*(\d+)\s*$", re.I)
+
+
+def split_extension(phone: str) -> tuple[str, str]:
+    """'479-555-0100 ext 4' -> ('479-555-0100', '4'). The extension's digits
+    must not be read as part of the number."""
+    m = _EXTENSION.search(phone)
+    return (phone[: m.start()], m.group(1)) if m else (phone, "")
+
+
+def us_digits(phone: str) -> str:
+    """The ten digits of a US number, without the country code; '' for
+    anything else."""
+    digits = re.sub(r"\D", "", phone)
     if len(digits) == 11 and digits.startswith("1"):
         digits = digits[1:]
-    if len(digits) == 10:
-        return f"+1 {digits[:3]}-{digits[3:6]}-{digits[6:]}"
-    return first
+    return digits if len(digits) == 10 else ""
+
+
+def state_code(text: str) -> str:
+    """'AR', 'Arkansas' and 'arkansas' -> 'AR'; anything else -> ''."""
+    text = text.strip()
+    if text.upper() in US_STATES.values():
+        return text.upper()
+    return next((code for name, code in US_STATES.items() if name.lower() == text.lower()), "")
 
 
 def normalize_website(raw: str) -> str:
@@ -134,8 +180,14 @@ def score(lead: Lead) -> int:
 
 def dedupe(leads: list[Lead]) -> list[Lead]:
     kept: list[Lead] = []
-    # Most complete first, so the record that survives a merge is the best one.
-    for lead in sorted(leads, key=_filled, reverse=True):
+
+    # Most complete first, so the record that survives a merge is the best
+    # one; but a mapped business before any licence record, which sits at its
+    # town's centre and has no map link, whatever its owner and licence add.
+    def rank(lead: Lead) -> tuple[bool, int]:
+        return lead.lead_id.startswith("osm:"), _filled(lead)
+
+    for lead in sorted(leads, key=rank, reverse=True):
         twin = next((k for k in kept if _same_business(k, lead)), None)
         if twin is None:
             kept.append(lead)
@@ -189,13 +241,20 @@ def _chain_keys(category: str) -> frozenset[str]:
 
 
 def phone_key(phone: str) -> str:
-    digits = re.sub(r"\D", "", phone)
+    digits = re.sub(r"\D", "", split_extension(phone)[0])
     return digits[-10:] if len(digits) >= 10 else ""
 
 
 def name_key(name: str) -> str:
-    words = re.sub(r"[^a-z0-9 ]", " ", name.lower().replace("&", " and ")).split()
+    words = re.sub(r"[^a-z0-9 ]", " ", fold(name).lower().replace("&", " and ")).split()
     return " ".join(w for w in words if w not in SUFFIXES)
+
+
+def fold(text: str) -> str:
+    """'El Jalapeño Café' -> 'El Jalapeno Cafe'. Without it the accented
+    letter became a gap: 'jalape o', a domain guess of eljalapeo.com, and a
+    'Café' that never matched the same name typed 'Cafe'."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
 def distance_mi(lat1: float, lon1: float, lat2: float, lon2: float) -> float:

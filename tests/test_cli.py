@@ -2,6 +2,7 @@ import csv
 
 import pytest
 
+from lead_finder import cli
 from lead_finder.cli import build_parser, parse_radius, run_find
 from tests.conftest import html_page
 
@@ -129,6 +130,8 @@ def test_licenses_add_named_master_plumbers(fake_osm, tmp_path, capsys):
     rows = {r["owner"]: r for r in _rows(tmp_path / "plumber-van-buren-ar.csv") if r["owner"]}
     assert rows["Jim Moss"]["name"] == "Moss Plumbing"
     assert rows["Ann Roe"]["license"] == "MP1002, expires 12/31/2026"
+    # Not on the map: no link, rather than openstreetmap.org/ar-license:MP1002/.
+    assert rows["Ann Roe"]["osm_url"] == ""
     # A company name is worth guessing a domain from; a person's name is not.
     assert "mossplumbing.com/robots.txt" in fake_osm.calls
     assert not any("annroe" in call for call in fake_osm.calls)
@@ -137,9 +140,63 @@ def test_licenses_add_named_master_plumbers(fake_osm, tmp_path, capsys):
     assert (ghl["Moss"]["First Name"], ghl["Moss"]["Company Name"]) == ("Jim", "Moss Plumbing")
     assert ghl["Roe"]["Company Name"] == ""  # a person, not a company
     assert "licensed master plumber" in ghl["Moss"]["Tags"]
+    assert ghl["Roe"]["Source"] == "lead-finder (Arkansas licence records)"
 
 
 def test_licenses_refuse_a_trade_the_records_do_not_cover(fake_osm, tmp_path):
     argv = ["find", "--what", "dentist", "--near", "Van Buren, AR", "--licenses"]
     with pytest.raises(ValueError, match="plumbers only"):
         run_find(build_parser().parse_args(argv + ["--data-dir", str(tmp_path)]), fake_osm)
+
+
+@pytest.mark.parametrize(
+    ("extra", "why"),
+    [(["--no-website"], "needs --check-websites"), (["--radius", "25 miles"], "radius")],
+)
+def test_bad_options_are_refused_before_any_request(fake_osm, tmp_path, extra, why):
+    # --no-website alone kept every lead OSM lists no site for, a false
+    # prospect list for selling websites; a bad radius was found only after
+    # the place had been looked up.
+    argv = ["find", "--what", "dentist", "--near", "Van Buren, AR", *extra]
+    with pytest.raises(ValueError, match=why):
+        run_find(build_parser().parse_args(argv + ["--data-dir", str(tmp_path)]), fake_osm)
+    assert fake_osm.calls == []
+
+
+def test_a_sheets_problem_is_a_message_not_a_traceback(fake_osm, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "make_client", lambda: fake_osm)
+    for name in ("GOOGLE_OAUTH_CLIENT_FILE", "GOOGLE_SERVICE_ACCOUNT_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    argv = ["find", "--what", "dentist", "--near", "Van Buren, AR", "--sheet", "abc"]
+    assert cli.main(argv + ["--data-dir", str(tmp_path)]) == 2
+    assert capsys.readouterr().err.startswith("lead-finder: set GOOGLE_OAUTH_CLIENT_FILE")
+
+
+def test_no_website_leaves_out_leads_that_were_never_checked(fake_osm, tmp_path):
+    # A licence holder listed under their own name gets no domain guess, so
+    # "no website" is unknown for them, not true.
+    fake_osm.licensees = [
+        ("Jim Moss", "Master Plumber License", "MP1001", "12/31/2026", "4795550101",
+         "Moss Plumbing", "", "Van Buren", "AR", "72956"),
+        ("Ann Roe", "Master Plumber License", "MP1002", "12/31/2026", "4795550102",
+         "1511 Saratoga Dr", "", "Alma", "AR", "72921"),
+    ]  # fmt: skip
+    argv = ["find", "--what", "plumber", "--near", "Van Buren, AR", "--licenses"]
+    argv += ["--check-websites", "--no-website", "--data-dir", str(tmp_path)]
+    run_find(build_parser().parse_args(argv), fake_osm, today="2026-12-01")
+    rows = _rows(tmp_path / "plumber-van-buren-ar.csv")
+    assert "Moss Plumbing" in [r["name"] for r in rows]  # checked, nothing found
+    assert "Ann Roe" not in [r["name"] for r in rows]  # never checked
+    assert {r["web"] for r in rows} == {"none found"}
+
+
+def test_a_csv_that_cannot_be_written_does_not_use_up_the_new_marks(fake_osm, tmp_path):
+    # As when last week's file is still open in Excel.
+    blocked = tmp_path / "open-in-excel.csv"
+    blocked.mkdir()  # a folder where the file should be: the write fails
+    argv = ["find", "--what", "dentist", "--near", "Van Buren, AR", "--data-dir", str(tmp_path)]
+    with pytest.raises(OSError):
+        run_find(build_parser().parse_args([*argv, "--csv", str(blocked)]), fake_osm, "2026-12-14")
+    run_find(build_parser().parse_args(argv), fake_osm, today="2026-12-15")
+    rows = _rows(tmp_path / "dentist-van-buren-ar.csv")
+    assert [r["new"] for r in rows] == ["yes", "yes", "yes"]

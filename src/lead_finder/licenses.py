@@ -39,8 +39,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from lead_finder.leads import Lead, distance_mi, normalize_phone
-from lead_finder.websites import US_STATES
+from lead_finder.leads import Lead, distance_mi, normalize_phone, state_code
 
 
 @dataclass(frozen=True)
@@ -110,6 +109,13 @@ def fetch_masters(client: httpx.Client, page_size: int = PAGE_SIZE) -> list[Reco
         records += batch
         if len(batch) < page_size:
             break
+    if not records:
+        # Statewide there are about 3,100 masters, so none means the table
+        # changed shape (a column added or removed), not that there are none.
+        raise LookupError(
+            "the Arkansas licence search answered, but no row could be read; "
+            "the site may have changed"
+        )
     return records
 
 
@@ -154,7 +160,8 @@ def to_leads(
                 category=category,
                 phone=normalize_phone(r.phone),
                 city=r.city,
-                state=r.state,
+                # The table mixes "AR" (2,502 masters) and "Arkansas" (239).
+                state=home or r.state,
                 postcode=r.postcode[:5],
                 lat=lat,
                 lon=lon,
@@ -173,14 +180,6 @@ def company(address1: str) -> str:
     if not line or _STREET_START.search(line) or _STREET_END.search(line):
         return ""
     return line
-
-
-def state_code(text: str) -> str:
-    """'AR', 'Arkansas' and 'arkansas' -> 'AR'; anything else -> ''."""
-    text = text.strip()
-    if text.upper() in US_STATES.values():
-        return text.upper()
-    return next((code for name, code in US_STATES.items() if name.lower() == text.lower()), "")
 
 
 def town_key(name: str) -> str:

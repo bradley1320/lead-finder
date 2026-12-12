@@ -30,15 +30,18 @@ if (-not (Test-Path -LiteralPath (Join-Path $repo $Config))) {
 }
 $uv = (Get-Command uv).Source
 
-# The task starts with a bare environment, so the Google client file is set
-# inside its command; without the file, searches with a sheet will fail and
-# the rest still run.
+# The task does not see variables set in this window, so the Google client
+# file is set inside its command. Without the file, searches with a sheet
+# still write their CSV files and are logged as failed; the rest run as usual.
 $setOAuth = ""
 if (Test-Path -LiteralPath $OAuthClientFile) {
     $setOAuth = "`$env:GOOGLE_OAUTH_CLIENT_FILE = '$OAuthClientFile'; "
 }
+# --log, not a *>> redirect: PowerShell 5.1 writes a redirect as UTF-16, wraps
+# the first error line in its own error record, and puts the error lines
+# after the summary line the playbook says to read.
 $command = "Set-Location -LiteralPath '$repo'; $setOAuth" +
-    "& '$uv' run --extra sheets lead-finder weekly '$Config' *>> 'out\weekly.log'"
+    "& '$uv' run --extra sheets lead-finder weekly '$Config' --log 'out\weekly.log'"
 
 $action = New-ScheduledTaskAction -Execute "powershell.exe" `
     -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -Command `"$command`""
